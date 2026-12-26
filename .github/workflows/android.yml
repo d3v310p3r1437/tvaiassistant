@@ -36,6 +36,19 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-configuration-cache testDebugUnitTest
 
+      - name: Test summary
+        if: always()
+        run: |
+          dir=app/build/test-results/testDebugUnitTest
+          if ls $dir/*.xml >/dev/null 2>&1; then
+            total=$(grep -h -o 'tests="[0-9]*"' $dir/*.xml | grep -o '[0-9]*' | paste -sd+ | bc)
+            failed=$(grep -h -o 'failures="[0-9]*"' $dir/*.xml | grep -o '[0-9]*' | paste -sd+ | bc)
+            errors=$(grep -h -o 'errors="[0-9]*"' $dir/*.xml | grep -o '[0-9]*' | paste -sd+ | bc)
+            echo "::notice title=Unit tests::$total tests, $failed failures, $errors errors"
+          else
+            echo "::warning title=Unit tests::no test results found"
+          fi
+
       - name: Build debug APK
         run: ./gradlew --no-configuration-cache assembleDebug
 
