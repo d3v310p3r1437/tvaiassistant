@@ -1,0 +1,814 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.AiThinkingResponse
+import com.example.ui.AssistantUiState
+import com.example.ui.TvAssistantViewModel
+import com.example.ui.TvNavTab
+import com.example.ui.components.AiThinkingCard
+import com.example.ui.components.AmbientArtScreen
+import com.example.ui.components.AudioWaveformVisualizer
+import com.example.ui.components.ChannelPlayerCard
+import com.example.ui.components.PhoneCompanionDialog
+import com.example.ui.components.QuickActionChips
+import com.example.ui.components.QuickPromptCarousel
+import com.example.ui.components.SettingsScreen
+import com.example.ui.components.TvBottomNavigationBar
+import com.example.ui.components.TvHeader
+import com.example.ui.components.WeatherOverlay
+import com.example.ui.components.tvFocusable
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.LiveGreen
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.ThinkingGold
+import com.example.ui.theme.TvBackground
+import com.example.ui.theme.TvSurface
+import com.example.ui.theme.TvSurfaceElevated
+
+@Composable
+fun TvMainScreen(viewModel: TvAssistantViewModel) {
+    val currentTab by viewModel.currentTab.collectAsState()
+    val assistantState by viewModel.assistantState.collectAsState()
+    val weatherInfo by viewModel.weatherInfo.collectAsState()
+    val currentChannel by viewModel.currentChannel.collectAsState()
+    val volumeLevel by viewModel.volumeLevel.collectAsState()
+    val pairingPin by viewModel.pairingPin.collectAsState()
+    val isPhoneConnected by viewModel.isPhoneConnected.collectAsState()
+    val speechLanguage by viewModel.speechLanguage.collectAsState()
+    val history by viewModel.history.collectAsState()
+    val forceHighThinking by viewModel.forceHighThinking.collectAsState()
+
+    val isListening by viewModel.speechManager.isListening.collectAsState()
+    val audioRms by viewModel.speechManager.audioRms.collectAsState()
+    val transcribedText by viewModel.speechManager.transcribedText.collectAsState()
+    val speechError by viewModel.speechManager.speechError.collectAsState()
+
+    val isBackgroundRunning by viewModel.isBackgroundServiceRunning.collectAsState()
+    val isTtsEnabled by viewModel.isTtsEnabled.collectAsState()
+
+    var manualQueryText by remember { mutableStateOf("") }
+
+    // Handle Back button: return to main Assistant tab if in sub-screen
+    BackHandler(enabled = currentTab != TvNavTab.ASSISTANT) {
+        viewModel.setTab(TvNavTab.ASSISTANT)
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompact = maxWidth < 700.dp
+
+        Scaffold(
+            containerColor = TvBackground,
+            bottomBar = {
+                if (isCompact) {
+                    TvBottomNavigationBar(
+                        currentTab = currentTab,
+                        onTabSelected = { viewModel.setTab(it) },
+                        modifier = Modifier.navigationBarsPadding()
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                // TV Header with live clock, weather summary, active model, and adaptive layout
+                TvHeader(
+                    currentTab = currentTab,
+                    onTabSelected = { viewModel.setTab(it) },
+                    weatherInfo = weatherInfo,
+                    volumeLevel = volumeLevel,
+                    isMicActive = isListening,
+                    onMicClick = {
+                        if (isListening) viewModel.stopListening() else viewModel.startListening()
+                    },
+                    isBackgroundActive = isBackgroundRunning,
+                    isCompact = isCompact
+                )
+
+                // Dynamic Main Body
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            horizontal = if (isCompact) 16.dp else 24.dp,
+                            vertical = if (isCompact) 8.dp else 12.dp
+                        )
+                ) {
+                    when (currentTab) {
+                        TvNavTab.ASSISTANT -> {
+                            AssistantDashboard(
+                                assistantState = assistantState,
+                                isListening = isListening,
+                                audioRms = audioRms,
+                                transcribedText = transcribedText,
+                                speechError = speechError,
+                                speechLanguage = speechLanguage,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                manualQueryText = manualQueryText,
+                                onQueryChange = { manualQueryText = it },
+                                onSubmitQuery = {
+                                    viewModel.submitVoicePrompt(it)
+                                    manualQueryText = ""
+                                },
+                                onMicToggle = {
+                                    if (isListening) viewModel.stopListening() else viewModel.startListening()
+                                },
+                                history = history,
+                                quickCommands = viewModel.quickCommands,
+                                onQuickCommand = { viewModel.submitVoicePrompt(it) },
+                                onOpenAmbient = { viewModel.setTab(TvNavTab.AMBIENT) },
+                                onOpenAllActions = { viewModel.setTab(TvNavTab.QUICK_ACTIONS) },
+                                isCompact = isCompact
+                            )
+                        }
+
+                        TvNavTab.CHANNELS -> {
+                            ChannelPlayerCard(
+                                currentChannel = currentChannel,
+                                onChannelSelected = { viewModel.selectChannel(it) }
+                            )
+                        }
+
+                        TvNavTab.WEATHER -> {
+                            WeatherOverlay(
+                                weatherInfo = weatherInfo,
+                                onCitySelected = { viewModel.loadWeather(it) }
+                            )
+                        }
+
+                        TvNavTab.PHONE_PAIRING -> {
+                            PhoneCompanionDialog(
+                                pairingPin = pairingPin,
+                                isPhoneConnected = isPhoneConnected,
+                                onRegeneratePin = { viewModel.regeneratePairingPin() },
+                                onSimulateConnect = { viewModel.simulatePhoneConnected() },
+                                onVoiceCommandFromPhone = { viewModel.submitVoicePrompt(it) },
+                                onVolumeAdjust = { viewModel.adjustVolume(it) },
+                                onToggleMute = { viewModel.toggleMute() }
+                            )
+                        }
+
+                        TvNavTab.QUICK_ACTIONS -> {
+                            QuickActionChips(
+                                commands = viewModel.quickCommands,
+                                onCommandClicked = {
+                                    viewModel.setTab(TvNavTab.ASSISTANT)
+                                    viewModel.submitVoicePrompt(it)
+                                }
+                            )
+                        }
+
+                        TvNavTab.AMBIENT -> {
+                            AmbientArtScreen(
+                                weatherInfo = weatherInfo,
+                                sleepTimerMinutes = viewModel.sleepTimerMinutes.collectAsState().value,
+                                onExitAmbient = { viewModel.setTab(TvNavTab.ASSISTANT) }
+                            )
+                        }
+
+                        TvNavTab.SETTINGS -> {
+                            SettingsScreen(
+                                speechLanguage = speechLanguage,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                forceHighThinking = forceHighThinking,
+                                onToggleForceHighThinking = { viewModel.toggleForceHighThinking() },
+                                isBackgroundServiceRunning = isBackgroundRunning,
+                                onToggleBackgroundService = { viewModel.toggleBackgroundService() },
+                                isAutoStartOnBoot = viewModel.isAutoStartOnBoot.collectAsState().value,
+                                onToggleAutoStartOnBoot = { viewModel.toggleAutoStartOnBoot() },
+                                isTtsEnabled = isTtsEnabled,
+                                onToggleTts = { viewModel.toggleTts() },
+                                onTestBackgroundCommand = { viewModel.executeBackgroundCommand(it) },
+                                onResetAssistant = { viewModel.resetAssistant() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AssistantDashboard(
+    assistantState: AssistantUiState,
+    isListening: Boolean,
+    audioRms: Float,
+    transcribedText: String,
+    speechError: String?,
+    speechLanguage: String,
+    onToggleLanguage: () -> Unit,
+    manualQueryText: String,
+    onQueryChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onMicToggle: () -> Unit,
+    history: List<AiThinkingResponse>,
+    quickCommands: List<com.example.data.model.QuickVoiceCommand>,
+    onQuickCommand: (String) -> Unit,
+    onOpenAmbient: () -> Unit,
+    onOpenAllActions: () -> Unit,
+    isCompact: Boolean
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("assistant_dashboard_column"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Voice Hero HUD Card
+        item {
+            VoiceInteractionHud(
+                isListening = isListening,
+                audioRms = audioRms,
+                transcribedText = transcribedText,
+                speechError = speechError,
+                speechLanguage = speechLanguage,
+                onToggleLanguage = onToggleLanguage,
+                manualQueryText = manualQueryText,
+                onQueryChange = onQueryChange,
+                onSubmitQuery = onSubmitQuery,
+                onMicToggle = onMicToggle,
+                isCompact = isCompact
+            )
+        }
+
+        // Feature Shortcut Quick Strip (Ambient & All Commands)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Ambient Mode Shortcut Chip
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TvSurface)
+                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                        .clickable { onOpenAmbient() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(ElectricViolet.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = null,
+                            tint = ElectricViolet,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Амрах горим",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Урлаг & Байгаль",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // All Quick Actions Shortcut Chip
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TvSurface)
+                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                        .clickable { onOpenAllActions() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(ThinkingGold.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = ThinkingGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Бүх тушаалууд",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Каталог харах",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Active State Display: Thinking or Result
+        when (assistantState) {
+            is AssistantUiState.Thinking -> {
+                item {
+                    ThinkingStateCard(
+                        prompt = assistantState.prompt,
+                        model = assistantState.model,
+                        isHighThinking = assistantState.isHighThinking
+                    )
+                }
+            }
+            is AssistantUiState.Success -> {
+                item {
+                    AiThinkingCard(
+                        response = assistantState.response,
+                        actionResult = assistantState.actionResult
+                    )
+                }
+            }
+            is AssistantUiState.Error -> {
+                item {
+                    ErrorStateCard(errorMessage = assistantState.message)
+                }
+            }
+            is AssistantUiState.Idle,
+            is AssistantUiState.Listening -> {
+                if (history.isNotEmpty()) {
+                    item {
+                        AiThinkingCard(
+                            response = history.first(),
+                            actionResult = ""
+                        )
+                    }
+                }
+            }
+        }
+
+        // Quick Prompt Suggestions Carousel (Smooth Horizontal Flow)
+        item {
+            QuickPromptCarousel(
+                commands = quickCommands,
+                onCommandClicked = onQuickCommand
+            )
+        }
+
+        // Previous Interaction History
+        if (history.size > 1) {
+            item {
+                Text(
+                    text = "Өмнөх харилцан ярианууд",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                )
+            }
+
+            items(history.drop(1)) { hist ->
+                AiThinkingCard(response = hist)
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(30.dp))
+        }
+    }
+}
+
+@Composable
+fun VoiceInteractionHud(
+    isListening: Boolean,
+    audioRms: Float,
+    transcribedText: String,
+    speechError: String?,
+    speechLanguage: String,
+    onToggleLanguage: () -> Unit,
+    manualQueryText: String,
+    onQueryChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onMicToggle: () -> Unit,
+    isCompact: Boolean
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "halo")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF0F172A),
+                        Color(0xFF131D31)
+                    )
+                )
+            )
+            .border(
+                width = 1.5.dp,
+                brush = Brush.horizontalGradient(
+                    if (isListening) listOf(NeonCyan, ElectricViolet)
+                    else listOf(Color(0xFF1E293B), Color(0xFF334155))
+                ),
+                shape = RoundedCornerShape(24.dp)
+            )
+            .padding(if (isCompact) 18.dp else 24.dp)
+    ) {
+        // Voice Status Bar + Language Switcher
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Status Indicator Dot + Title
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (isListening) NeonCyan else LiveGreen)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isListening) "Таныг сонсож байна... Ярина уу" else "Дуут туслах бэлэн",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isListening) NeonCyan else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Language Pill Button
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1E293B))
+                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
+                    .clickable { onToggleLanguage() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (speechLanguage.startsWith("mn")) "🇲🇳 Монгол" else "🇺🇸 English",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonCyan
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Center Hero Microphone Area with Animated Halo
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(68.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Animated Pulsing Halo Ring
+                if (isListening) {
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .scale(pulseScale)
+                            .clip(CircleShape)
+                            .background(NeonCyan.copy(alpha = 0.25f))
+                    )
+                }
+
+                // Microphone Main Button
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isListening) Brush.radialGradient(listOf(NeonCyan, Color(0xFF0091EA)))
+                            else Brush.linearGradient(listOf(ElectricViolet, ElectricIndigo))
+                        )
+                        .border(
+                            2.dp,
+                            if (isListening) Color.White else NeonCyan.copy(alpha = 0.5f),
+                            CircleShape
+                        )
+                        .clickable { onMicToggle() }
+                        .tvFocusable(onClick = onMicToggle, shape = CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = "Mic Toggle",
+                        tint = if (isListening) Color.Black else Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isListening) "Дуут тушаалаа өгнө үү" else "Пультны OK товч эсвэл Mic дарна уу",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "YouTube дээр дуу хайх, цаг агаар шалгах, суваг солих тушаал дэмжинэ",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8),
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Live Audio Waveform when listening
+        AnimatedVisibility(
+            visible = isListening,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(modifier = Modifier.padding(top = 16.dp)) {
+                AudioWaveformVisualizer(rmsLevel = audioRms)
+                if (transcribedText.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1E293B).copy(alpha = 0.8f))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "\"$transcribedText\"",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = NeonCyan,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (speechError != null && !isListening) {
+            Text(
+                text = speechError,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFFF5252),
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Manual Query Input Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = manualQueryText,
+                onValueChange = onQueryChange,
+                placeholder = {
+                    Text(
+                        text = "Эсвэл энд бичиж асууна уу...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF64748B)
+                    )
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NeonCyan,
+                    unfocusedBorderColor = Color(0xFF334155),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedContainerColor = Color(0xFF070B12),
+                    unfocusedContainerColor = Color(0xFF070B12)
+                ),
+                singleLine = true
+            )
+
+            IconButton(
+                onClick = {
+                    if (manualQueryText.isNotBlank()) {
+                        onSubmitQuery(manualQueryText)
+                    }
+                },
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (manualQueryText.isNotBlank()) NeonCyan
+                        else Color(0xFF1E293B)
+                    )
+                    .tvFocusable(
+                        onClick = {
+                            if (manualQueryText.isNotBlank()) {
+                                onSubmitQuery(manualQueryText)
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp)
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send",
+                    tint = if (manualQueryText.isNotBlank()) Color.Black else Color(0xFF64748B),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ThinkingStateCard(
+    prompt: String,
+    model: String,
+    isHighThinking: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF0F172A))
+            .border(
+                width = 2.dp,
+                brush = Brush.horizontalGradient(
+                    if (isHighThinking) listOf(ThinkingGold, ElectricViolet)
+                    else listOf(NeonCyan, ElectricIndigo)
+                ),
+                shape = RoundedCornerShape(22.dp)
+            )
+            .padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Psychology,
+                contentDescription = "Thinking",
+                tint = if (isHighThinking) ThinkingGold else NeonCyan,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = if (isHighThinking) "Gemini 4 Argon • Гүн эргэцүүлэн бодож байна..." else "Шуурхай үйлдэл боловсруулж байна...",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isHighThinking) ThinkingGold else NeonCyan
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "\"$prompt\"",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        CircularProgressIndicator(
+            color = if (isHighThinking) ThinkingGold else NeonCyan,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(36.dp)
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        AudioWaveformVisualizer(rmsLevel = 0.5f, isThinking = true)
+    }
+}
+
+@Composable
+fun ErrorStateCard(errorMessage: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF3E1212),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFFFF8A80),
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}

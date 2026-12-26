@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">TV AI Assistant</string>
+    <string name="listening_prompt">Би таныг сонсож байна...</string>
+    <string name="thinking_prompt">Gemini эргэцүүлэн бодож байна...</string>
+    <string name="speak_hint">Пультны OK/Mic товчийг дарж ярина уу</string>
+    <string name="quick_actions">Шуурхай коммандууд</string>
+    <string name="weather_title">Цаг агаар</string>
+    <string name="channels_title">Телевизийн сувгууд</string>
+    <string name="device_pairing">Утастай холбох (QR)</string>
+    <string name="settings_title">Тохиргоо</string>
+    <string name="youtube_search">YouTube хайлт</string>
+</resources>
