@@ -160,7 +160,7 @@ fun TvHeader(
                     }
 
                     Text(
-                        text = "Gemini 4 Argon • Ухаалаг туслах",
+                        text = "Gemini • Firebase AI Logic",
                         style = MaterialTheme.typography.labelSmall,
                         color = ThinkingGold,
                         fontWeight = FontWeight.SemiBold,
@@ -312,9 +312,7 @@ fun TvHeader(
                     val isSelected = currentTab == tab
                     val icon = when (tab) {
                         TvNavTab.ASSISTANT -> Icons.Default.Mic
-                        TvNavTab.CHANNELS -> Icons.Default.Tv
                         TvNavTab.WEATHER -> Icons.Default.Cloud
-                        TvNavTab.PHONE_PAIRING -> Icons.Default.QrCode
                         TvNavTab.QUICK_ACTIONS -> Icons.Default.Bolt
                         TvNavTab.AMBIENT -> Icons.Default.Bedtime
                         TvNavTab.SETTINGS -> Icons.Default.Settings
@@ -394,9 +392,8 @@ fun TvBottomNavigationBar(
     ) {
         val navItems = listOf(
             TvNavTab.ASSISTANT to Icons.Default.Mic,
-            TvNavTab.CHANNELS to Icons.Default.Tv,
             TvNavTab.WEATHER to Icons.Default.Cloud,
-            TvNavTab.PHONE_PAIRING to Icons.Default.QrCode,
+            TvNavTab.QUICK_ACTIONS to Icons.Default.Bolt,
             TvNavTab.SETTINGS to Icons.Default.Settings
         )
 
@@ -404,9 +401,8 @@ fun TvBottomNavigationBar(
             val isSelected = currentTab == tab
             val label = when (tab) {
                 TvNavTab.ASSISTANT -> "AI Туслах"
-                TvNavTab.CHANNELS -> "Сувгууд"
                 TvNavTab.WEATHER -> "Цаг агаар"
-                TvNavTab.PHONE_PAIRING -> "Холболт"
+                TvNavTab.QUICK_ACTIONS -> "Тушаалууд"
                 TvNavTab.SETTINGS -> "Тохиргоо"
                 else -> tab.title
             }

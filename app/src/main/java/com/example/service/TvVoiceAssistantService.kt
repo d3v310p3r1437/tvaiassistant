@@ -2,23 +2,22 @@ package com.example.service
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.api.GeminiService
-import com.example.data.model.AssistantActionType
+import com.example.TvAssistantApp
+import com.example.data.assistant.AssistantEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,23 +25,31 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
+/**
+ * Hands-free listening while the user watches something else.
+ *
+ * Android only allows a microphone foreground service to start while the app's screen is open, so
+ * this is started from the app (never at boot). It listens for one command, answers, waits until
+ * the answer has been spoken, and only then listens again.
+ */
 class TvVoiceAssistantService : Service() {
     private val TAG = "TvVoiceService"
-    private val CHANNEL_ID = "tv_voice_assistant_bg_channel"
     private val NOTIFICATION_ID = 1001
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var actionExecutor: TvActionExecutor
     private lateinit var ttsManager: TextToSpeechManager
     private lateinit var speechManager: SpeechManager
+    private lateinit var engine: AssistantEngine
+    private var consecutiveMisses = 0
 
     companion object {
         const val ACTION_START_BACKGROUND_LISTENING = "com.example.action.START_BACKGROUND"
         const val ACTION_STOP_BACKGROUND_LISTENING = "com.example.action.STOP_BACKGROUND"
-        const val ACTION_EXECUTE_VOICE_COMMAND = "com.example.action.EXECUTE_VOICE_COMMAND"
-        const val EXTRA_VOICE_QUERY = "extra_voice_query"
+
+        private const val MAX_MISSES_BEFORE_PAUSE = 4
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
@@ -53,171 +60,107 @@ class TvVoiceAssistantService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        try {
-            actionExecutor = TvActionExecutor(this)
-            ttsManager = TextToSpeechManager(this)
-            speechManager = SpeechManager(this)
-
-            createNotificationChannel()
-
-            speechManager.onResultListener = { recognizedText ->
-                processBackgroundVoiceQuery(recognizedText)
+        actionExecutor = TvActionExecutor(this)
+        ttsManager = TextToSpeechManager(this)
+        speechManager = SpeechManager(this, serviceScope) { ttsManager.isSpeaking.value }
+        engine = AssistantEngine(this) { action, canStart -> actionExecutor.execute(action, canStart) }
+        speechManager.preferGeminiTranscription =
+            getSharedPreferences("tv_assistant_prefs", MODE_PRIVATE).getBoolean("prefer_gemini_transcription", false)
+        speechManager.onResultListener = { text ->
+            consecutiveMisses = 0
+            process(text)
+        }
+        speechManager.onNoResultListener = {
+            consecutiveMisses++
+            if (consecutiveMisses >= MAX_MISSES_BEFORE_PAUSE) {
+                Log.i(TAG, "No speech several times in a row; stopping background listening.")
+                ttsManager.speak("Арын горимыг түр зогсоолоо. Дахин асаахдаа туслахын тохиргоог нээнэ үү.") {
+                    stopListeningService()
+                }
+            } else {
+                listenAgain(delayMs = 800L * consecutiveMisses)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error during TvVoiceAssistantService onCreate", e)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        Log.i(TAG, "onStartCommand received action: $action")
-
-        try {
-            when (action) {
-                ACTION_STOP_BACKGROUND_LISTENING -> {
-                    stopForegroundService()
+        when (intent?.action) {
+            ACTION_STOP_BACKGROUND_LISTENING -> {
+                stopListeningService()
+                return START_NOT_STICKY
+            }
+            else -> {
+                val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!hasMic || !startForegroundWithNotification()) {
+                    stopSelf()
                     return START_NOT_STICKY
                 }
-                ACTION_EXECUTE_VOICE_COMMAND -> {
-                    startForegroundWithNotification()
-                    val query = intent.getStringExtra(EXTRA_VOICE_QUERY).orEmpty()
-                    if (query.isNotBlank()) {
-                        processBackgroundVoiceQuery(query)
-                    }
-                }
-                else -> {
-                    startForegroundWithNotification()
-                    _isRunning.value = true
-                    speechManager.isContinuousListening = true
-                    val hasMic = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.RECORD_AUDIO
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (hasMic) {
-                        speechManager.startListening("mn-MN")
-                    } else {
-                        Log.w(TAG, "RECORD_AUDIO permission not granted; listening deferred.")
-                    }
-                }
+                _isRunning.value = true
+                consecutiveMisses = 0
+                speechManager.startListening(currentLanguage())
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Exception in onStartCommand safely caught", e)
-            stopForegroundService()
-            return START_NOT_STICKY
         }
-
-        return START_STICKY
+        // Not sticky: after the system kills the service Android would not let the mic restart anyway.
+        return START_NOT_STICKY
     }
 
-    private fun startForegroundWithNotification() {
-        try {
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
+    private fun currentLanguage(): String =
+        getSharedPreferences("tv_assistant_prefs", MODE_PRIVATE).getString("speech_language", "mn-MN") ?: "mn-MN"
 
-            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("TV AI Туслах: Арын горим идэвхтэй")
-                .setContentText("Дуут тушаал хүлээж байна (YouTube, Цаг агаар, Дууны түвшин, Суваг)")
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setOngoing(true)
-                .build()
-
-            val hasMicPermission = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission) {
-                try {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    )
-                } catch (se: Exception) {
-                    Log.w(TAG, "Failed startForeground with microphone type (${se.message}), falling back.")
-                    startForeground(NOTIFICATION_ID, notification)
-                }
+    private fun startForegroundWithNotification(): Boolean {
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification: Notification = NotificationCompat.Builder(this, TvAssistantApp.CHANNEL_ID)
+            .setContentTitle("ТВ туслах сонсож байна")
+            .setContentText("Микрофон асаалттай. Зогсоохдоо туслахын тохиргоог нээнэ үү.")
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .build()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to startForeground notification", e)
+            // Android 14+ refuses this when the app's screen is not open.
+            Log.e(TAG, "Could not start the microphone foreground service", e)
+            false
         }
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "TV Voice Assistant Background Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Runs background voice detection and tool execution for TV AI Assistant"
-            }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
-        }
-    }
-
-    fun processBackgroundVoiceQuery(userQuery: String) {
+    private fun process(userQuery: String) {
         serviceScope.launch {
-            try {
-                // 1. Fast path: check if local intent executes immediately without opening app
-                val quickAction = GeminiService.parseQuickAction(userQuery)
-
-                if (quickAction != null) {
-                    val statusText = actionExecutor.executeAction(quickAction)
-                    _lastBackgroundAction.value = statusText
-
-                    // Speak verbal confirmation through TV speakers
-                    ttsManager.speak(statusText)
-
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(applicationContext, "🎤 TV AI: $statusText", Toast.LENGTH_LONG).show()
-                    }
-                } else {
-                    // Query Gemini AI (Gemini 4 Argon with High Thinking if complex)
-                    val response = GeminiService.queryAssistant(userQuery)
-
-                    response.action?.let { act ->
-                        actionExecutor.executeAction(act)
-                    }
-
-                    _lastBackgroundAction.value = response.finalAnswer
-
-                    // Speak the answer aloud to user
-                    ttsManager.speak(response.finalAnswer)
-
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            applicationContext,
-                            "🎤 TV AI: ${response.finalAnswer.take(80)}...",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-
-                // Keep continuous listening active in background
-                if (_isRunning.value) {
-                    speechManager.startListening("mn-MN")
-                }
-
+            val response = try {
+                engine.process(userQuery, forceDeep = false, canStartActivities = TvAssistantApp.isUiVisible)
             } catch (e: Exception) {
                 Log.e(TAG, "Error executing background voice command", e)
-                ttsManager.speak("Уучлаарай, тушаалыг биелүүлэхэд алдаа гарлаа.")
+                null
             }
+            val answer = response?.finalAnswer ?: "Уучлаарай, тушаалыг биелүүлж чадсангүй."
+            _lastBackgroundAction.value = answer
+            // Listen again only after the answer has been spoken.
+            ttsManager.speak(answer) { listenAgain(delayMs = 300L) }
         }
     }
 
-    private fun stopForegroundService() {
+    private fun listenAgain(delayMs: Long) {
+        mainHandler.postDelayed({
+            if (_isRunning.value && !ttsManager.isSpeaking.value) {
+                speechManager.startListening(currentLanguage())
+            }
+        }, delayMs)
+    }
+
+    private fun stopListeningService() {
         _isRunning.value = false
-        speechManager.isContinuousListening = false
+        mainHandler.removeCallbacksAndMessages(null)
         speechManager.stopListening()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -226,6 +169,7 @@ class TvVoiceAssistantService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         _isRunning.value = false
+        mainHandler.removeCallbacksAndMessages(null)
         speechManager.destroy()
         ttsManager.shutdown()
         serviceScope.cancel()

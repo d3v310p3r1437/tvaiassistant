@@ -48,6 +48,7 @@ import com.example.ui.theme.TvSurfaceElevated
 @Composable
 fun WeatherOverlay(
     weatherInfo: WeatherInfo?,
+    errorMessage: String? = null,
     onCitySelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -59,15 +60,17 @@ fun WeatherOverlay(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 32.dp)
     ) {
-        val weather = weatherInfo ?: WeatherInfo(
-            cityName = "Улаанбаатар",
-            temperature = 18.0,
-            windSpeed = 4.2,
-            humidity = 58,
-            weatherCode = 1,
-            conditionDescription = "Цэлмэг нартай"
-        )
+        if (errorMessage != null || weatherInfo == null) {
+            Text(
+                text = errorMessage ?: "Цаг агаарын мэдээллийг Open-Meteo-оос авч байна...",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (errorMessage != null) Color(0xFFF87171) else Color(0xFFCBD5E1),
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+        }
 
+        if (weatherInfo != null) {
+        val weather: WeatherInfo = weatherInfo
         // Weather Hero Banner with Adaptive Layout
         BoxWithConstraints(
             modifier = Modifier
@@ -148,13 +151,13 @@ fun WeatherOverlay(
                         WeatherMetricCapsule(
                             icon = Icons.Default.Air,
                             label = "Салхи",
-                            value = "${weather.windSpeed} м/с",
+                            value = "%.1f м/с".format(weather.windSpeed),
                             modifier = Modifier.weight(1f)
                         )
                         WeatherMetricCapsule(
                             icon = Icons.Default.WaterDrop,
                             label = "Чийгшил",
-                            value = "${weather.humidity}%",
+                            value = weather.humidity?.let { "$it%" } ?: "—",
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -222,12 +225,12 @@ fun WeatherOverlay(
                             WeatherMetricCapsule(
                                 icon = Icons.Default.Air,
                                 label = "Салхи",
-                                value = "${weather.windSpeed} м/с"
+                                value = "%.1f м/с".format(weather.windSpeed)
                             )
                             WeatherMetricCapsule(
                                 icon = Icons.Default.WaterDrop,
                                 label = "Чийгшил",
-                                value = "${weather.humidity}%"
+                                value = weather.humidity?.let { "$it%" } ?: "—"
                             )
                         }
                     }
@@ -235,11 +238,13 @@ fun WeatherOverlay(
             }
         }
 
+        }
+
         Spacer(modifier = Modifier.height(20.dp))
 
         // Cities selector shelf for D-Pad
         Text(
-            text = "Бүс нутгийг сонгох (Open-Meteo шууд дата)",
+            text = "Хот сонгох (Open-Meteo)",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = Color.White,
@@ -248,7 +253,7 @@ fun WeatherOverlay(
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cities) { city ->
-                val isSelected = city.equals(weather.cityName, ignoreCase = true)
+                val isSelected = city.equals(weatherInfo?.cityName, ignoreCase = true)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))

@@ -1,36 +1,34 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.api.GeminiService
+import com.example.data.api.WeatherResult
 import com.example.data.api.WeatherService
+import com.example.data.assistant.AssistantEngine
+import com.example.data.assistant.ModelRouter
 import com.example.data.model.AiThinkingResponse
-import com.example.data.model.AssistantAction
 import com.example.data.model.AssistantActionType
 import com.example.data.model.QuickVoiceCommand
-import com.example.data.model.TvChannel
-import com.example.data.model.TvChannelRepository
 import com.example.data.model.WeatherInfo
+import com.example.service.SleepTimer
 import com.example.service.SpeechManager
 import com.example.service.TextToSpeechManager
 import com.example.service.TvActionExecutor
 import com.example.service.TvVoiceAssistantService
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class TvNavTab(val title: String, val iconName: String) {
     ASSISTANT("AI Туслах", "mic"),
-    CHANNELS("ТВ Сувгууд", "tv"),
     WEATHER("Цаг агаар", "cloud"),
-    PHONE_PAIRING("Утастай холбох", "qr_code"),
-    QUICK_ACTIONS("Шуурхай", "bolt"),
+    QUICK_ACTIONS("Тушаалууд", "bolt"),
     AMBIENT("Амрах горим", "palette"),
     SETTINGS("Тохиргоо", "settings")
 }
@@ -39,14 +37,24 @@ sealed interface AssistantUiState {
     data object Idle : AssistantUiState
     data class Listening(val language: String) : AssistantUiState
     data class Thinking(val prompt: String, val model: String, val isHighThinking: Boolean) : AssistantUiState
-    data class Success(val response: AiThinkingResponse, val actionResult: String = "") : AssistantUiState
+    data class Success(val response: AiThinkingResponse) : AssistantUiState
     data class Error(val message: String) : AssistantUiState
 }
 
 class TvAssistantViewModel(application: Application) : AndroidViewModel(application) {
     private val actionExecutor = TvActionExecutor(application)
-    val speechManager = SpeechManager(application)
     val ttsManager = TextToSpeechManager(application)
+    val speechManager = SpeechManager(application, viewModelScope) { ttsManager.isSpeaking.value }
+
+    private val engine = AssistantEngine(application) { action, canStart ->
+        actionExecutor.execute(action, canStart)
+    }
+
+    private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Set by the activity: true while the assistant screen is visible. */
+    @Volatile
+    var isScreenVisible: Boolean = false
 
     private val _currentTab = MutableStateFlow(TvNavTab.ASSISTANT)
     val currentTab: StateFlow<TvNavTab> = _currentTab.asStateFlow()
@@ -57,88 +65,59 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     private val _weatherInfo = MutableStateFlow<WeatherInfo?>(null)
     val weatherInfo: StateFlow<WeatherInfo?> = _weatherInfo.asStateFlow()
 
-    private val _currentChannel = MutableStateFlow<TvChannel>(TvChannelRepository.channels.first())
-    val currentChannel: StateFlow<TvChannel> = _currentChannel.asStateFlow()
+    private val _weatherError = MutableStateFlow<String?>(null)
+    val weatherError: StateFlow<String?> = _weatherError.asStateFlow()
 
     private val _volumeLevel = MutableStateFlow(actionExecutor.getCurrentVolumePercent())
     val volumeLevel: StateFlow<Int> = _volumeLevel.asStateFlow()
 
-    private val _pairingPin = MutableStateFlow("839 214")
-    val pairingPin: StateFlow<String> = _pairingPin.asStateFlow()
-
-    private val _isPhoneConnected = MutableStateFlow(false)
-    val isPhoneConnected: StateFlow<Boolean> = _isPhoneConnected.asStateFlow()
-
-    private val _speechLanguage = MutableStateFlow("mn-MN")
+    private val _speechLanguage = MutableStateFlow(prefs.getString(KEY_LANGUAGE, "mn-MN") ?: "mn-MN")
     val speechLanguage: StateFlow<String> = _speechLanguage.asStateFlow()
 
     private val _history = MutableStateFlow<List<AiThinkingResponse>>(emptyList())
     val history: StateFlow<List<AiThinkingResponse>> = _history.asStateFlow()
 
-    private val _forceHighThinking = MutableStateFlow(false)
+    private val _forceHighThinking = MutableStateFlow(prefs.getBoolean(KEY_DEEP, false))
     val forceHighThinking: StateFlow<Boolean> = _forceHighThinking.asStateFlow()
 
-    private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
-    val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
-    private var sleepTimerJob: kotlinx.coroutines.Job? = null
-
-    fun setSleepTimer(minutes: Int) {
-        _sleepTimerMinutes.value = minutes
-        sleepTimerJob?.cancel()
-        sleepTimerJob = viewModelScope.launch {
-            var remaining = minutes
-            while (remaining > 0) {
-                kotlinx.coroutines.delay(60_000L)
-                remaining--
-                _sleepTimerMinutes.value = if (remaining > 0) remaining else null
-            }
-            _sleepTimerMinutes.value = null
-            actionExecutor.muteVolume()
-            if (_isTtsEnabled.value) {
-                ttsManager.speak("Унтах цаг дууслаа. ТВ-ийн дууг хаалаа.")
-            }
-        }
-    }
-
-    fun cancelSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        _sleepTimerMinutes.value = null
-    }
-
-    private val _isTtsEnabled = MutableStateFlow(true)
+    private val _isTtsEnabled = MutableStateFlow(prefs.getBoolean(KEY_TTS, true))
     val isTtsEnabled: StateFlow<Boolean> = _isTtsEnabled.asStateFlow()
 
-    private val prefs = application.getSharedPreferences("tv_assistant_prefs", android.content.Context.MODE_PRIVATE)
-    private val _isAutoStartOnBoot = MutableStateFlow(prefs.getBoolean("auto_start_on_boot", true))
-    val isAutoStartOnBoot: StateFlow<Boolean> = _isAutoStartOnBoot.asStateFlow()
+    private val _preferGeminiTranscription = MutableStateFlow(prefs.getBoolean(KEY_GEMINI_STT, false))
+    val preferGeminiTranscription: StateFlow<Boolean> = _preferGeminiTranscription.asStateFlow()
 
-    fun toggleAutoStartOnBoot() {
-        val newVal = !_isAutoStartOnBoot.value
-        _isAutoStartOnBoot.value = newVal
-        prefs.edit().putBoolean("auto_start_on_boot", newVal).apply()
-    }
+    val sleepTimerMinutes: StateFlow<Int?> = SleepTimer.minutesLeft
 
     val isBackgroundServiceRunning: StateFlow<Boolean> = TvVoiceAssistantService.isRunning
 
+    /** Whether Firebase (and so Gemini) is set up in this build. */
+    val isAiConfigured: Boolean = GeminiService.isConfigured(application)
+
     val quickCommands = listOf(
-        QuickVoiceCommand("1", "Монгол ардын дуу", "YouTube дээр Монгол ардын дуу тавь", "YouTube", false, "music"),
-        QuickVoiceCommand("2", "Улаанбаатарын цаг агаар", "Улаанбаатар хотын цаг агаар ямар байна?", "Weather", false, "cloud"),
-        QuickVoiceCommand("3", "МҮОНТ суваг тавь", "MNB суваг тавь", "Channel", false, "tv"),
-        QuickVoiceCommand("4", "Mongol TV суваг тавь", "Mongol TV тавь", "Channel", false, "tv"),
-        QuickVoiceCommand("5", "Дууг 75% болго", "ТВ-ийн дууг 75 хувь болго", "Volume", false, "volume_up"),
-        QuickVoiceCommand("6", "Чимээгүй болгох", "ТВ-ийн дууг хааж чимээгүй болго", "Volume", false, "volume_off"),
-        QuickVoiceCommand("7", "AI Гүн эргэцүүлэл (Gemini 4 Argon)", "Хиймэл оюун ухаан хүн төрөлхтний ирээдүйд хэрхэн нөлөөлөх вэ? Гүнзгий тайлбарла.", "Reasoning", true, "psychology"),
-        QuickVoiceCommand("8", "Кино зөвлөгөө", "ТВ-ээр үзэх шилдэг 3 шинжлэх ухааны уран зөгнөлт киног дэлгэрэнгүй санал болгооч.", "Reasoning", true, "movie")
+        QuickVoiceCommand("1", "Монгол ардын дуу", "YouTube дээр Монгол ардын дуу хай", "YouTube", false, "music"),
+        QuickVoiceCommand("2", "Улаанбаатарын цаг агаар", "Улаанбаатарын цаг агаар ямар байна?", "Weather", false, "cloud"),
+        QuickVoiceCommand("3", "Дууг 30% болго", "Дууг 30 болго", "Volume", false, "volume_up"),
+        QuickVoiceCommand("4", "Чимээгүй болгох", "Дууг хаа", "Volume", false, "volume_off"),
+        QuickVoiceCommand("5", "30 минутын унтах цаг", "30 минутын дараа дууг хаа", "Timer", false, "bedtime"),
+        QuickVoiceCommand("6", "YouTube нээх", "YouTube нээ", "App", false, "tv"),
+        QuickVoiceCommand("7", "AI-ийн ирээдүй", "Хиймэл оюун ухаан хүн төрөлхтний ирээдүйд хэрхэн нөлөөлөх вэ? Дэлгэрэнгүй тайлбарла.", "Reasoning", true, "psychology"),
+        QuickVoiceCommand("8", "Кино зөвлөгөө", "Гэр бүлээрээ үзэх шинжлэх ухааны уран зөгнөлт 3 кино санал болгооч.", "Reasoning", true, "movie")
     )
 
     init {
-        // Wire SpeechManager result callback
-        speechManager.onResultListener = { recognizedText ->
-            submitVoicePrompt(recognizedText)
+        speechManager.preferGeminiTranscription = _preferGeminiTranscription.value
+        speechManager.onResultListener = { recognizedText -> submitVoicePrompt(recognizedText) }
+        speechManager.onNoResultListener = {
+            if (_assistantState.value is AssistantUiState.Listening) {
+                _assistantState.value = AssistantUiState.Idle
+            }
         }
-
-        // Fetch initial weather telemetry
+        viewModelScope.launch {
+            SleepTimer.finished.collect {
+                _volumeLevel.value = actionExecutor.getCurrentVolumePercent()
+                _currentTab.value = TvNavTab.AMBIENT
+            }
+        }
         loadWeather("Улаанбаатар")
     }
 
@@ -148,75 +127,78 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleLanguage() {
         _speechLanguage.value = if (_speechLanguage.value == "mn-MN") "en-US" else "mn-MN"
+        prefs.edit().putString(KEY_LANGUAGE, _speechLanguage.value).apply()
     }
 
     fun toggleForceHighThinking() {
         _forceHighThinking.value = !_forceHighThinking.value
+        prefs.edit().putBoolean(KEY_DEEP, _forceHighThinking.value).apply()
     }
 
     fun toggleTts() {
         _isTtsEnabled.value = !_isTtsEnabled.value
-        if (!_isTtsEnabled.value) {
-            ttsManager.stop()
-        }
+        prefs.edit().putBoolean(KEY_TTS, _isTtsEnabled.value).apply()
+        if (!_isTtsEnabled.value) ttsManager.stop()
     }
 
+    fun togglePreferGeminiTranscription() {
+        _preferGeminiTranscription.value = !_preferGeminiTranscription.value
+        speechManager.preferGeminiTranscription = _preferGeminiTranscription.value
+        prefs.edit().putBoolean(KEY_GEMINI_STT, _preferGeminiTranscription.value).apply()
+    }
+
+    /**
+     * Starts or stops hands-free listening. Android only lets an app start using the microphone
+     * in the background while its screen is open, so this is only offered from the app.
+     */
     fun toggleBackgroundService() {
         val app = getApplication<Application>()
         try {
             if (isBackgroundServiceRunning.value) {
-                val stopIntent = Intent(app, TvVoiceAssistantService::class.java).apply {
-                    action = TvVoiceAssistantService.ACTION_STOP_BACKGROUND_LISTENING
-                }
-                app.startService(stopIntent)
+                app.startService(
+                    Intent(app, TvVoiceAssistantService::class.java)
+                        .setAction(TvVoiceAssistantService.ACTION_STOP_BACKGROUND_LISTENING)
+                )
             } else {
-                val hasMic = ContextCompat.checkSelfPermission(
-                    app,
-                    android.Manifest.permission.RECORD_AUDIO
-                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
+                val hasMic = ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
                 if (!hasMic) {
-                    _assistantState.value = AssistantUiState.Error("Арын горимыг ажиллуулахад микрофоны зөвшөөрөл шаардлагатай.")
+                    _assistantState.value = AssistantUiState.Error("Арын горимд микрофоны зөвшөөрөл хэрэгтэй.")
                     return
                 }
-
-                val startIntent = Intent(app, TvVoiceAssistantService::class.java).apply {
-                    action = TvVoiceAssistantService.ACTION_START_BACKGROUND_LISTENING
-                }
-                ContextCompat.startForegroundService(app, startIntent)
+                speechManager.stopListening()
+                ContextCompat.startForegroundService(
+                    app,
+                    Intent(app, TvVoiceAssistantService::class.java)
+                        .setAction(TvVoiceAssistantService.ACTION_START_BACKGROUND_LISTENING)
+                )
             }
         } catch (e: Exception) {
-            android.util.Log.e("TvViewModel", "Failed to toggle background service safely", e)
-        }
-    }
-
-    fun executeBackgroundCommand(commandText: String) {
-        val app = getApplication<Application>()
-        try {
-            if (isBackgroundServiceRunning.value) {
-                val cmdIntent = Intent(app, TvVoiceAssistantService::class.java).apply {
-                    action = TvVoiceAssistantService.ACTION_EXECUTE_VOICE_COMMAND
-                    putExtra(TvVoiceAssistantService.EXTRA_VOICE_QUERY, commandText)
-                }
-                app.startService(cmdIntent)
-            } else {
-                // If background service is not active, submit directly in app safely
-                submitVoicePrompt(commandText)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("TvViewModel", "Fallback to local voice prompt execution", e)
-            submitVoicePrompt(commandText)
+            android.util.Log.e(TAG, "Failed to toggle background service", e)
+            _assistantState.value = AssistantUiState.Error("Арын горимыг асааж чадсангүй.")
         }
     }
 
     fun loadWeather(city: String = "Улаанбаатар") {
         viewModelScope.launch {
-            val weather = WeatherService.fetchWeather(city)
-            _weatherInfo.value = weather
+            when (val result = WeatherService.fetchWeather(city)) {
+                is WeatherResult.Success -> {
+                    _weatherInfo.value = result.info
+                    _weatherError.value = null
+                }
+                is WeatherResult.CityNotFound -> _weatherError.value = "\"${result.city}\" нэртэй хот олдсонгүй."
+                is WeatherResult.Failed -> _weatherError.value = "Цаг агаарыг авч чадсангүй. Интернэтээ шалгана уу."
+            }
         }
     }
 
     fun startListening() {
+        // Stop talking first so the microphone does not pick up the TV's own voice.
+        ttsManager.stop()
+        if (isBackgroundServiceRunning.value) {
+            _assistantState.value = AssistantUiState.Error("Арын горим сонсож байна. Шууд хэлээрэй, эсвэл тохиргооноос унтраана уу.")
+            return
+        }
         _assistantState.value = AssistantUiState.Listening(_speechLanguage.value)
         speechManager.startListening(_speechLanguage.value)
     }
@@ -230,108 +212,62 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     fun submitVoicePrompt(prompt: String) {
         if (prompt.isBlank()) return
-
-        val isComplex = _forceHighThinking.value || GeminiService.isComplexQuery(prompt)
-        val targetModel = if (isComplex) "gemini-4-argon" else "gemini-3.8-flash"
-
+        val deep = ModelRouter.needsDeepThinking(prompt, _forceHighThinking.value)
         _assistantState.value = AssistantUiState.Thinking(
             prompt = prompt,
-            model = targetModel,
-            isHighThinking = isComplex
+            model = if (isAiConfigured) ModelRouter.modelFor(deep) else AssistantEngine.OFFLINE_LABEL,
+            isHighThinking = deep
         )
 
         viewModelScope.launch {
             try {
-                val response = GeminiService.queryAssistant(prompt)
-                var actionExecutionResult = ""
-
-                // Execute action if detected
-                response.action?.let { action ->
-                    actionExecutionResult = actionExecutor.executeAction(action) { newChannel ->
-                        _currentChannel.value = newChannel
-                    }
-
-                    if (action.type == AssistantActionType.SET_VOLUME) {
-                        _volumeLevel.value = action.numericValue ?: actionExecutor.getCurrentVolumePercent()
-                    } else if (action.type == AssistantActionType.MUTE_VOLUME) {
-                        _volumeLevel.value = 0
-                    } else if (action.type == AssistantActionType.SHOW_WEATHER) {
-                        loadWeather(action.query.ifBlank { "Улаанбаатар" })
-                    } else if (action.type == AssistantActionType.SET_SLEEP_TIMER) {
-                        setSleepTimer(action.numericValue ?: 30)
-                    } else if (action.type == AssistantActionType.TRIGGER_AMBIENT_MODE) {
-                        _currentTab.value = TvNavTab.AMBIENT
-                    }
-                }
-
-                _assistantState.value = AssistantUiState.Success(
-                    response = response,
-                    actionResult = actionExecutionResult
-                )
-
-                // Speak verbal response if TTS is enabled
-                if (_isTtsEnabled.value) {
-                    val toSpeak = if (actionExecutionResult.isNotBlank()) actionExecutionResult else response.finalAnswer
-                    ttsManager.speak(toSpeak)
-                }
-
-                // Add to session history
-                _history.value = listOf(response) + _history.value.take(15)
-
+                val response = engine.process(prompt, _forceHighThinking.value, canStartActivities = isScreenVisible)
+                applySideEffects(response)
+                _assistantState.value = AssistantUiState.Success(response)
+                if (_isTtsEnabled.value) ttsManager.speak(response.finalAnswer)
+                _history.value = (listOf(response) + _history.value).take(16)
             } catch (e: Exception) {
-                _assistantState.value = AssistantUiState.Error("Алдаа гарлаа: ${e.localizedMessage}")
+                android.util.Log.e(TAG, "Assistant request failed", e)
+                _assistantState.value = AssistantUiState.Error("Алдаа гарлаа. Дахин оролдоно уу.")
             }
         }
     }
 
-    fun selectChannel(channel: TvChannel) {
-        _currentChannel.value = channel
-        val text = "${channel.name} (${channel.channelNumber}-р суваг) тоглуулж байна."
-        _assistantState.value = AssistantUiState.Success(
-            response = AiThinkingResponse(
-                rawPrompt = "Суваг солих: ${channel.name}",
-                thinkingProcess = "",
-                finalAnswer = text,
-                action = AssistantAction(AssistantActionType.CHANGE_CHANNEL, "Суваг солих", parameter = channel.name),
-                isThinkingActive = false,
-                modelUsed = "Direct Tuner"
-            ),
-            actionResult = "${channel.name} суваг амжилттай солигдлоо."
-        )
-        if (_isTtsEnabled.value) {
-            ttsManager.speak(text)
+    private fun applySideEffects(response: AiThinkingResponse) {
+        for (outcome in response.outcomes) {
+            if (!outcome.succeeded) continue
+            when (outcome.action.type) {
+                AssistantActionType.SET_VOLUME,
+                AssistantActionType.STEP_VOLUME,
+                AssistantActionType.UNMUTE_VOLUME -> _volumeLevel.value = actionExecutor.getCurrentVolumePercent()
+                AssistantActionType.MUTE_VOLUME -> _volumeLevel.value = 0
+                AssistantActionType.SHOW_WEATHER -> actionExecutor.lastWeather?.let {
+                    _weatherInfo.value = it
+                    _weatherError.value = null
+                }
+                else -> Unit
+            }
         }
     }
 
     fun adjustVolume(deltaPercent: Int) {
-        val newVol = (_volumeLevel.value + deltaPercent).coerceIn(0, 100)
-        _volumeLevel.value = newVol
+        val newVol = (actionExecutor.getCurrentVolumePercent() + deltaPercent).coerceIn(0, 100)
         actionExecutor.setVolume(newVol)
+        _volumeLevel.value = actionExecutor.getCurrentVolumePercent()
     }
 
     fun toggleMute() {
-        if (_volumeLevel.value > 0) {
-            actionExecutor.muteVolume()
-            _volumeLevel.value = 0
-        } else {
-            actionExecutor.setVolume(50)
-            _volumeLevel.value = 50
-        }
+        val mute = !actionExecutor.isMuted() && _volumeLevel.value > 0
+        actionExecutor.setMuted(mute)
+        _volumeLevel.value = if (mute) 0 else actionExecutor.getCurrentVolumePercent()
     }
 
-    fun regeneratePairingPin() {
-        val part1 = (100..999).random()
-        val part2 = (100..999).random()
-        _pairingPin.value = "$part1 $part2"
-        _isPhoneConnected.value = false
-    }
-
-    fun simulatePhoneConnected() {
-        _isPhoneConnected.value = true
-    }
+    fun cancelSleepTimer() = SleepTimer.cancel()
 
     fun resetAssistant() {
         ttsManager.stop()
+        speechManager.stopListening()
+        engine.clearHistory()
         _assistantState.value = AssistantUiState.Idle
     }
 
@@ -339,5 +275,14 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
         speechManager.destroy()
         ttsManager.shutdown()
+    }
+
+    companion object {
+        private const val TAG = "TvViewModel"
+        const val PREFS = "tv_assistant_prefs"
+        private const val KEY_LANGUAGE = "speech_language"
+        private const val KEY_DEEP = "force_deep_thinking"
+        private const val KEY_TTS = "tts_enabled"
+        private const val KEY_GEMINI_STT = "prefer_gemini_transcription"
     }
 }

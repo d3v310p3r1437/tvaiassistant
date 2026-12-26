@@ -16,3 +16,9 @@
 local.properties
 .env
 debug.keystore
+
+# Build outputs never go in the repo; CI attaches the debug APK as an artifact instead.
+*.apk
+*.aab
+# Firebase config for your own project (see README).
+app/google-services.json

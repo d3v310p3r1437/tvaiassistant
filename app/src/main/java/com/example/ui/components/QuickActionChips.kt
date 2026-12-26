@@ -81,7 +81,7 @@ fun QuickActionChips(
                 when (selectedCategory) {
                     "Медиа" -> cmd.iconName in listOf("music", "movie")
                     "Цаг агаар" -> cmd.iconName == "cloud"
-                    "ТВ удирдлага" -> cmd.iconName in listOf("tv", "volume_up", "volume_off")
+                    "ТВ удирдлага" -> cmd.iconName in listOf("tv", "volume_up", "volume_off", "bedtime")
                     "AI Бодолт" -> cmd.isHighThinking || cmd.iconName == "psychology"
                     else -> true
                 }
@@ -272,10 +272,10 @@ fun QuickPromptGridTile(
     val shortTitle = when (command.id) {
         "1" -> "Монгол дуу"
         "2" -> "Цаг агаар"
-        "3" -> "МҮОНТ"
-        "4" -> "Mongol TV"
-        "5" -> "Дуу 75%"
-        "6" -> "Чимээгүй"
+        "3" -> "Дуу 30%"
+        "4" -> "Чимээгүй"
+        "5" -> "Унтах цаг"
+        "6" -> "YouTube"
         "7" -> "AI Бодолт"
         "8" -> "Кино санал"
         else -> command.title

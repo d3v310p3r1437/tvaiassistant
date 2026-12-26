@@ -1,0 +1,122 @@
+package com.example.data.assistant
+
+import com.example.data.model.AssistantAction
+import com.example.data.model.AssistantActionType
+
+/**
+ * The actions Gemini may ask the TV to perform. The names and parameters here are the single source
+ * of truth: [com.example.data.api.GeminiService] builds its function declarations from them and
+ * [ToolCallMapper] turns the model's calls back into [AssistantAction]s.
+ */
+object AssistantTools {
+    const val SET_VOLUME = "set_volume"
+    const val MUTE = "mute"
+    const val OPEN_APP = "open_app"
+    const val PLAY_YOUTUBE = "play_youtube"
+    const val GET_WEATHER = "get_weather"
+    const val PLAY_CHANNEL = "play_channel"
+    const val SET_SLEEP_TIMER = "set_sleep_timer"
+
+    // Parameter names
+    const val P_LEVEL = "level"
+    const val P_DIRECTION = "direction"
+    const val P_MUTED = "muted"
+    const val P_APP_NAME = "app_name"
+    const val P_QUERY = "query"
+    const val P_CITY = "city"
+    const val P_CHANNEL = "channel"
+    const val P_MINUTES = "minutes"
+
+    const val DIRECTION_UP = "up"
+    const val DIRECTION_DOWN = "down"
+
+    val ALL = listOf(SET_VOLUME, MUTE, OPEN_APP, PLAY_YOUTUBE, GET_WEATHER, PLAY_CHANNEL, SET_SLEEP_TIMER)
+
+    /** Volume change used for "louder" / "quieter" when no level is given. */
+    const val VOLUME_STEP_PERCENT = 10
+
+    /** Longest sleep timer the app accepts, in minutes. */
+    const val MAX_SLEEP_MINUTES = 240
+}
+
+/** A function call from the model with its arguments already flattened to strings. */
+data class ToolCall(val name: String, val args: Map<String, String?>)
+
+sealed interface ToolMapping {
+    data class Action(val action: AssistantAction) : ToolMapping
+
+    /** The call could not be used as is. [question] is what to say back to the user. */
+    data class Invalid(val question: String) : ToolMapping
+}
+
+object ToolCallMapper {
+
+    fun map(call: ToolCall): ToolMapping {
+        val args = call.args.mapValues { it.value?.trim()?.takeIf { v -> v.isNotEmpty() && v != "null" } }
+        return when (call.name) {
+            AssistantTools.SET_VOLUME -> mapVolume(args)
+            AssistantTools.MUTE -> {
+                val muted = args[AssistantTools.P_MUTED]?.lowercase()
+                if (muted == "false") {
+                    action(AssistantActionType.UNMUTE_VOLUME, "Дуу нээх")
+                } else {
+                    action(AssistantActionType.MUTE_VOLUME, "Чимээгүй болгох")
+                }
+            }
+            AssistantTools.OPEN_APP -> {
+                val name = args[AssistantTools.P_APP_NAME]
+                    ?: return ToolMapping.Invalid("Аль аппыг нээх вэ?")
+                action(AssistantActionType.OPEN_APP, "Апп нээх", parameter = name)
+            }
+            AssistantTools.PLAY_YOUTUBE -> {
+                val query = args[AssistantTools.P_QUERY]
+                    ?: return ToolMapping.Invalid("YouTube дээр юу хайх вэ?")
+                action(AssistantActionType.PLAY_YOUTUBE, "YouTube хайлт", query = query)
+            }
+            AssistantTools.GET_WEATHER -> {
+                val city = args[AssistantTools.P_CITY]
+                    ?: return ToolMapping.Invalid("Аль хотын цаг агаарыг харах вэ?")
+                action(AssistantActionType.SHOW_WEATHER, "Цаг агаар", query = city)
+            }
+            AssistantTools.PLAY_CHANNEL -> {
+                val channel = args[AssistantTools.P_CHANNEL]
+                    ?: return ToolMapping.Invalid("Аль сувгийг үзэх вэ?")
+                action(AssistantActionType.CHANGE_CHANNEL, "Суваг", parameter = channel)
+            }
+            AssistantTools.SET_SLEEP_TIMER -> {
+                val minutes = args[AssistantTools.P_MINUTES]?.toDoubleOrNull()?.toInt()
+                    ?: return ToolMapping.Invalid("Хэдэн минутын дараа дууг хаах вэ?")
+                if (minutes < 0 || minutes > AssistantTools.MAX_SLEEP_MINUTES) {
+                    return ToolMapping.Invalid(
+                        "Унтах цагийг 1-ээс ${AssistantTools.MAX_SLEEP_MINUTES} минут хүртэл тохируулж болно. Хэдэн минут болгох вэ?"
+                    )
+                }
+                action(AssistantActionType.SET_SLEEP_TIMER, "Унтах цаг", numericValue = minutes)
+            }
+            else -> ToolMapping.Invalid("Уучлаарай, энэ үйлдлийг би хийж чадахгүй.")
+        }
+    }
+
+    private fun mapVolume(args: Map<String, String?>): ToolMapping {
+        val level = args[AssistantTools.P_LEVEL]?.toDoubleOrNull()?.toInt()
+        if (level != null) {
+            if (level !in 0..100) return ToolMapping.Invalid("Дууны түвшинг 0-ээс 100 хооронд хэлнэ үү.")
+            return action(AssistantActionType.SET_VOLUME, "Дуу $level%", numericValue = level)
+        }
+        return when (args[AssistantTools.P_DIRECTION]?.lowercase()) {
+            AssistantTools.DIRECTION_UP ->
+                action(AssistantActionType.STEP_VOLUME, "Дуу чангалах", parameter = AssistantTools.DIRECTION_UP)
+            AssistantTools.DIRECTION_DOWN ->
+                action(AssistantActionType.STEP_VOLUME, "Дуу намсгах", parameter = AssistantTools.DIRECTION_DOWN)
+            else -> ToolMapping.Invalid("Дууг хэд болгох вэ? Жишээ нь \"дууг 30 болго\".")
+        }
+    }
+
+    private fun action(
+        type: AssistantActionType,
+        label: String,
+        query: String = "",
+        parameter: String = "",
+        numericValue: Int? = null
+    ) = ToolMapping.Action(AssistantAction(type, label, query, parameter, numericValue))
+}
