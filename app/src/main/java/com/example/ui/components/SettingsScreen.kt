@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.assistant.ModelRouter
+import com.example.data.live.LiveConversation
+import com.example.data.live.VoiceSettings
+import com.example.service.GeminiSpeech
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.LiveGreen
 import com.example.ui.theme.NeonCyan
@@ -47,6 +50,15 @@ fun SettingsScreen(
     onCancelSleepTimer: () -> Unit,
     isTtsEnabled: Boolean,
     onToggleTts: () -> Unit,
+    liveMode: Boolean,
+    onToggleLiveMode: () -> Unit,
+    voiceSettings: VoiceSettings,
+    onNextVoice: () -> Unit,
+    onNextPace: () -> Unit,
+    onToggleInterruptions: () -> Unit,
+    useGeminiVoice: Boolean,
+    onToggleGeminiVoice: () -> Unit,
+    onPreviewVoice: () -> Unit,
     onResetAssistant: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -72,6 +84,46 @@ fun SettingsScreen(
                 "Firebase тохируулаагүй (google-services.json алга). Gemini ажиллахгүй, зөвхөн дууны тушаал ажиллана. README-г үзнэ үү."
             },
             ok = isAiConfigured
+        )
+
+        ToggleRow(
+            title = "Шууд яриа (Gemini Live)",
+            body = "Микрофоныг дарахад ${LiveConversation.MODEL_LIVE}-тэй тасралтгүй ярилцана, туслах монголоор дуугаар хариулна. " +
+                "30 секунд чимээгүй бол өөрөө зогсоно. Интернэтгүй үед нэг удаагийн тушаалаар ажиллана.",
+            checked = liveMode,
+            onToggle = onToggleLiveMode
+        )
+
+        ActionRow(
+            title = "Хоолой: ${voiceSettings.voice}",
+            body = "Дарж дараагийн хоолой руу шилжинэ (Gemini-ийн 30 хоолой). Шинэ хоолой дараагийн ярианаас эхэлнэ.",
+            onClick = onNextVoice
+        )
+
+        ActionRow(
+            title = "Ярих хурд: ${voiceSettings.pace.label}",
+            body = "Дарж Удаан, Хэвийн, Хурдан хооронд сэлгэнэ.",
+            onClick = onNextPace
+        )
+
+        ToggleRow(
+            title = "Яриаг таслан ярих",
+            body = "Туслах ярьж байхад та ярьж эхэлбэл тэр шууд зогсоно. Унтраавал туслах ярьж дуустал микрофон хаалттай.",
+            checked = voiceSettings.allowInterruptions,
+            onToggle = onToggleInterruptions
+        )
+
+        ToggleRow(
+            title = "Монгол текстийг Gemini хоолойгоор унших",
+            body = "ТВ-д монгол хоолой байхгүй үед ${GeminiSpeech.MODEL_TTS}-ээр уншина. Дуудлага бүр төлбөртэй.",
+            checked = useGeminiVoice,
+            onToggle = onToggleGeminiVoice
+        )
+
+        ActionRow(
+            title = "Хоолойг сонсох",
+            body = "Сонгосон хоолой, хурдаар жишээ өгүүлбэр уншина.",
+            onClick = onPreviewVoice
         )
 
         ToggleRow(

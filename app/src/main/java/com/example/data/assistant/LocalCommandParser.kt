@@ -4,9 +4,10 @@ import com.example.data.model.AssistantAction
 import com.example.data.model.AssistantActionType
 
 /**
- * A deliberately small on-device parser for volume commands, used only when Gemini cannot be
- * reached (no Firebase setup, no internet). It matches whole words and returns null for anything it
- * is not sure about, so an unclear command is never guessed into the wrong action.
+ * A deliberately small on-device parser, used only when Gemini cannot be reached (no Firebase
+ * setup, no internet). It handles volume, mute, "<app> нээ" and the sleep timer. It matches whole
+ * words and returns null for anything it is not sure about, so an unclear command is never guessed
+ * into the wrong action.
  */
 object LocalCommandParser {
 
@@ -22,9 +23,14 @@ object LocalCommandParser {
     /** Longer sentences are left to Gemini; the offline path only handles short commands. */
     private const val MAX_WORDS = 6
 
+    private val openWords = setOf("нээ", "нээгээрэй", "нээх", "асаа", "open", "launch", "start")
+    private val sleepVerbs = listOf("унтраа", "хаа", "хаах", "унтр")
+
     fun parse(text: String): AssistantAction? {
         val words = tokenize(text)
         if (words.isEmpty() || words.size > MAX_WORDS) return null
+        parseSleepTimer(words)?.let { return it }
+        parseOpenApp(words)?.let { return it }
         if (words.any { it in mediaWords }) return null
 
         if (words.any { it in unmuteWords }) return unmute()
@@ -52,6 +58,33 @@ object LocalCommandParser {
             if (down && !up) return step(AssistantTools.DIRECTION_DOWN)
         }
         return null
+    }
+
+    /** "30 минутын дараа дууг хаа", "45 минутын дараа унтраа", "унтах цагийг цуцал". */
+    private fun parseSleepTimer(words: List<String>): AssistantAction? {
+        if (words.contains("унтах") && words.any { it.startsWith("цуцал") }) {
+            return AssistantAction(AssistantActionType.SET_SLEEP_TIMER, "Унтах цаг", numericValue = 0)
+        }
+        val minuteIndex = words.indexOfFirst { it.startsWith("минут") }
+        if (minuteIndex <= 0 || "дараа" !in words) return null
+        if (words.none { w -> sleepVerbs.any { w.startsWith(it) } }) return null
+        val minutes = words[minuteIndex - 1].toIntOrNull() ?: return null
+        if (minutes !in 1..AssistantTools.MAX_SLEEP_MINUTES) return null
+        return AssistantAction(AssistantActionType.SET_SLEEP_TIMER, "Унтах цаг", numericValue = minutes)
+    }
+
+    /** "YouTube нээ", "Netflix-ийг нээ", "open Spotify". The app name must come with the verb. */
+    private fun parseOpenApp(words: List<String>): AssistantAction? {
+        if (words.size > 4) return null
+        val verbAt = words.indexOfFirst { it in openWords }
+        if (verbAt < 0) return null
+        val nameWords = if (words[verbAt] in setOf("open", "launch", "start")) words.drop(verbAt + 1) else words.take(verbAt)
+        val name = nameWords
+            .filterNot { it in setOf("апп", "аппыг", "програм", "програмыг", "ийг", "ыг", "г", "тв", "the", "app") }
+            .joinToString(" ")
+            .trim()
+        if (name.isEmpty() || name in volumeWords || name == "дуу") return null
+        return AssistantAction(AssistantActionType.OPEN_APP, "Апп нээх", parameter = name)
     }
 
     internal fun tokenize(text: String): List<String> =

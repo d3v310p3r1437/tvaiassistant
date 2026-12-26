@@ -61,7 +61,7 @@ class TvVoiceAssistantService : Service() {
     override fun onCreate() {
         super.onCreate()
         actionExecutor = TvActionExecutor(this)
-        ttsManager = TextToSpeechManager(this)
+        ttsManager = TextToSpeechManager(this, serviceScope)
         speechManager = SpeechManager(this, serviceScope) { ttsManager.isSpeaking.value }
         engine = AssistantEngine(this) { action, canStart -> actionExecutor.execute(action, canStart) }
         speechManager.preferGeminiTranscription =

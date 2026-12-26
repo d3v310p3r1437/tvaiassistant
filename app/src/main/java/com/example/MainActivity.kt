@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         TvAssistantApp.isUiVisible = false
         viewModel.isScreenVisible = false
+        // The live conversation streams the microphone; it never keeps running behind other apps.
+        if (viewModel.live.isActive) viewModel.stopListening()
         super.onStop()
     }
 

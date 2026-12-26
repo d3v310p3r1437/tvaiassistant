@@ -22,3 +22,7 @@ debug.keystore
 *.aab
 # Firebase config for your own project (see README).
 app/google-services.json
+# Voice recordings and results from tools/stt_eval stay on your computer.
+tools/stt_eval/data/
+tools/stt_eval/results/
+__pycache__/
