@@ -1,29 +1,11 @@
 package com.example.data.model
 
-data class EpgProgram(
-    val time: String,
-    val title: String,
-    val description: String,
-    val isLiveNow: Boolean = false
-)
-
-data class TvChannel(
-    val id: String,
-    val channelNumber: Int,
-    val name: String,
-    val category: String,
-    val description: String,
-    val streamUrl: String,
-    val logoText: String,
-    val colorHex: Long = 0xFF1976D2,
-    val schedule: List<EpgProgram> = emptyList()
-)
-
 data class WeatherInfo(
     val cityName: String,
     val temperature: Double,
     val windSpeed: Double,
-    val humidity: Int,
+    /** Relative humidity in percent, or null when the weather service did not return it. */
+    val humidity: Int?,
     val weatherCode: Int,
     val conditionDescription: String,
     val isDay: Boolean = true
@@ -33,14 +15,12 @@ enum class AssistantActionType {
     PLAY_YOUTUBE,
     SHOW_WEATHER,
     SET_VOLUME,
+    STEP_VOLUME,
     MUTE_VOLUME,
     UNMUTE_VOLUME,
     OPEN_APP,
     CHANGE_CHANNEL,
-    SET_SLEEP_TIMER,
-    TRIGGER_AMBIENT_MODE,
-    ANSWER_QUESTION,
-    UNKNOWN
+    SET_SLEEP_TIMER
 }
 
 data class AssistantAction(
@@ -48,17 +28,26 @@ data class AssistantAction(
     val label: String,
     val query: String = "",
     val parameter: String = "",
-    val numericValue: Int? = null,
-    val statusMessage: String = ""
+    val numericValue: Int? = null
+)
+
+/** Result of carrying out one action on the TV. [succeeded] is false when the app could not do it. */
+data class ActionOutcome(
+    val action: AssistantAction,
+    val message: String,
+    val succeeded: Boolean
 )
 
 data class AiThinkingResponse(
     val rawPrompt: String,
+    /** The model's own thought summary. Empty when the model returned none. */
     val thinkingProcess: String = "",
     val finalAnswer: String,
-    val action: AssistantAction? = null,
+    val actions: List<AssistantAction> = emptyList(),
+    val outcomes: List<ActionOutcome> = emptyList(),
     val isThinkingActive: Boolean = false,
-    val modelUsed: String = "gemini-4-argon"
+    /** Model id that produced the answer, or a short label such as "offline" for on-device handling. */
+    val modelUsed: String
 )
 
 data class QuickVoiceCommand(

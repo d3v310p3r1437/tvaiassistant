@@ -1,0 +1,60 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The debug signing config expects debug.keystore in the repo root; it is not committed.
+      - name: Create debug keystore
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Unit tests
+        run: ./gradlew --no-configuration-cache testDebugUnitTest
+
+      - name: Build debug APK
+        run: ./gradlew --no-configuration-cache assembleDebug
+
+      - name: Check that no Gemini API key is in the APK
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          if unzip -p "$apk" | grep -a -E -q 'AIza[0-9A-Za-z_-]{35}|generativelanguage\.googleapis\.com/v1beta/models/.*key='; then
+            echo "Found something that looks like a Google API key or a keyed Gemini URL in the APK" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk

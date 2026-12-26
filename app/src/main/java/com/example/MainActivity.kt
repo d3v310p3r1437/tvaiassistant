@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.KeyEvent
@@ -15,10 +16,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.example.service.HomeScreenChannel
 import com.example.ui.TvAssistantViewModel
 import com.example.ui.screens.TvMainScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.TvBackground
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -26,7 +31,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleListenIntent(intent)
         enableEdgeToEdge()
+
+        lifecycleScope.launch(Dispatchers.IO) { HomeScreenChannel.publishIfNeeded(applicationContext) }
 
         setContent {
             MyApplicationTheme {
@@ -34,8 +42,9 @@ class MainActivity : ComponentActivity() {
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { isGranted ->
-                    if (isGranted) {
-                        // Permission granted
+                    if (isGranted && pendingListen) {
+                        pendingListen = false
+                        viewModel.startListening()
                     }
                 }
 
@@ -46,6 +55,9 @@ class MainActivity : ComponentActivity() {
                     )
                     if (status != PackageManager.PERMISSION_GRANTED) {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    } else if (pendingListen) {
+                        pendingListen = false
+                        viewModel.startListening()
                     }
                 }
 
@@ -57,6 +69,39 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** True when the activity was opened from the home screen "Ярих" card. */
+    private var pendingListen = false
+
+    private fun handleListenIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == HomeScreenChannel.LISTEN_SCHEME && data.host == HomeScreenChannel.LISTEN_HOST) {
+            pendingListen = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleListenIntent(intent)
+        if (pendingListen && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingListen = false
+            viewModel.startListening()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TvAssistantApp.isUiVisible = true
+        viewModel.isScreenVisible = true
+    }
+
+    override fun onStop() {
+        TvAssistantApp.isUiVisible = false
+        viewModel.isScreenVisible = false
+        super.onStop()
     }
 
     /**
@@ -78,8 +123,7 @@ class MainActivity : ComponentActivity() {
                     viewModel.adjustVolume(-5)
                     return true
                 }
-                KeyEvent.KEYCODE_VOLUME_MUTE,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                KeyEvent.KEYCODE_VOLUME_MUTE -> {
                     viewModel.toggleMute()
                     return true
                 }

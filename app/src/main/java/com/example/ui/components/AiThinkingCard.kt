@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Psychology
@@ -53,7 +54,6 @@ import com.example.ui.theme.TvSurfaceElevated
 @Composable
 fun AiThinkingCard(
     response: AiThinkingResponse,
-    actionResult: String = "",
     modifier: Modifier = Modifier
 ) {
     var isThinkingExpanded by remember { mutableStateOf(true) }
@@ -114,7 +114,7 @@ fun AiThinkingCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (response.isThinkingActive) "Gemini 4 Argon • HIGH Thinking (Гүн бодолт)" else "${response.modelUsed} • Шуурхай горим",
+                        text = if (response.isThinkingActive) "${response.modelUsed} • Гүнзгий бодолт" else "${response.modelUsed} • Шуурхай горим",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (response.isThinkingActive) ThinkingGold else NeonCyan,
                         maxLines = 1,
@@ -124,13 +124,14 @@ fun AiThinkingCard(
             }
         }
 
-        // Action Status Banner if an action was executed
-        if (actionResult.isNotBlank() || response.action != null) {
+        // One line per action, green when it really happened, red when the TV could not do it.
+        response.outcomes.forEach { outcome ->
+            val tint = if (outcome.succeeded) LiveGreen else Color(0xFFF87171)
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = LiveGreen.copy(alpha = 0.15f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, LiveGreen.copy(alpha = 0.4f)),
+                color = tint.copy(alpha = 0.15f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -138,24 +139,24 @@ fun AiThinkingCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Success",
-                        tint = LiveGreen,
+                        imageVector = if (outcome.succeeded) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                        contentDescription = if (outcome.succeeded) "Хийгдсэн" else "Хийгдээгүй",
+                        tint = tint,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = actionResult.ifBlank { response.action?.statusMessage.orEmpty() },
+                        text = outcome.message,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = LiveGreen
+                        color = tint
                     )
                 }
             }
         }
 
         // Thinking Process Box (If High Thinking was invoked)
-        if (response.isThinkingActive && response.thinkingProcess.isNotBlank()) {
+        if (response.thinkingProcess.isNotBlank()) {
             Spacer(modifier = Modifier.height(14.dp))
             Column(
                 modifier = Modifier
@@ -181,7 +182,7 @@ fun AiThinkingCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Gemini 4 Argon Бодолтын үйл явц (Reasoning Process)",
+                            text = "${response.modelUsed}: бодолтын хураангуй",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = ThinkingGold
@@ -210,13 +211,18 @@ fun AiThinkingCard(
             }
         }
 
-        // Final Answer Content
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = response.finalAnswer,
-            style = MaterialTheme.typography.bodyLarge,
-            lineHeight = 24.sp,
-            color = Color.White
-        )
+        // Final answer, without repeating the action lines shown above.
+        val answerText = response.outcomes
+            .fold(response.finalAnswer) { acc, outcome -> acc.replace(outcome.message, "") }
+            .trim()
+        if (answerText.isNotBlank()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = answerText,
+                style = MaterialTheme.typography.bodyLarge,
+                lineHeight = 24.sp,
+                color = Color.White
+            )
+        }
     }
 }

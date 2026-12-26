@@ -72,8 +72,6 @@ import com.example.ui.TvNavTab
 import com.example.ui.components.AiThinkingCard
 import com.example.ui.components.AmbientArtScreen
 import com.example.ui.components.AudioWaveformVisualizer
-import com.example.ui.components.ChannelPlayerCard
-import com.example.ui.components.PhoneCompanionDialog
 import com.example.ui.components.QuickActionChips
 import com.example.ui.components.QuickPromptCarousel
 import com.example.ui.components.SettingsScreen
@@ -95,10 +93,8 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
     val currentTab by viewModel.currentTab.collectAsState()
     val assistantState by viewModel.assistantState.collectAsState()
     val weatherInfo by viewModel.weatherInfo.collectAsState()
-    val currentChannel by viewModel.currentChannel.collectAsState()
     val volumeLevel by viewModel.volumeLevel.collectAsState()
-    val pairingPin by viewModel.pairingPin.collectAsState()
-    val isPhoneConnected by viewModel.isPhoneConnected.collectAsState()
+    val weatherError by viewModel.weatherError.collectAsState()
     val speechLanguage by viewModel.speechLanguage.collectAsState()
     val history by viewModel.history.collectAsState()
     val forceHighThinking by viewModel.forceHighThinking.collectAsState()
@@ -107,6 +103,7 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
     val audioRms by viewModel.speechManager.audioRms.collectAsState()
     val transcribedText by viewModel.speechManager.transcribedText.collectAsState()
     val speechError by viewModel.speechManager.speechError.collectAsState()
+    val isTranscribing by viewModel.speechManager.isTranscribing.collectAsState()
 
     val isBackgroundRunning by viewModel.isBackgroundServiceRunning.collectAsState()
     val isTtsEnabled by viewModel.isTtsEnabled.collectAsState()
@@ -169,6 +166,7 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 audioRms = audioRms,
                                 transcribedText = transcribedText,
                                 speechError = speechError,
+                                isTranscribing = isTranscribing,
                                 speechLanguage = speechLanguage,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 manualQueryText = manualQueryText,
@@ -189,29 +187,11 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                             )
                         }
 
-                        TvNavTab.CHANNELS -> {
-                            ChannelPlayerCard(
-                                currentChannel = currentChannel,
-                                onChannelSelected = { viewModel.selectChannel(it) }
-                            )
-                        }
-
                         TvNavTab.WEATHER -> {
                             WeatherOverlay(
                                 weatherInfo = weatherInfo,
+                                errorMessage = weatherError,
                                 onCitySelected = { viewModel.loadWeather(it) }
-                            )
-                        }
-
-                        TvNavTab.PHONE_PAIRING -> {
-                            PhoneCompanionDialog(
-                                pairingPin = pairingPin,
-                                isPhoneConnected = isPhoneConnected,
-                                onRegeneratePin = { viewModel.regeneratePairingPin() },
-                                onSimulateConnect = { viewModel.simulatePhoneConnected() },
-                                onVoiceCommandFromPhone = { viewModel.submitVoicePrompt(it) },
-                                onVolumeAdjust = { viewModel.adjustVolume(it) },
-                                onToggleMute = { viewModel.toggleMute() }
                             )
                         }
 
@@ -241,11 +221,13 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 onToggleForceHighThinking = { viewModel.toggleForceHighThinking() },
                                 isBackgroundServiceRunning = isBackgroundRunning,
                                 onToggleBackgroundService = { viewModel.toggleBackgroundService() },
-                                isAutoStartOnBoot = viewModel.isAutoStartOnBoot.collectAsState().value,
-                                onToggleAutoStartOnBoot = { viewModel.toggleAutoStartOnBoot() },
+                                isAiConfigured = viewModel.isAiConfigured,
+                                preferGeminiTranscription = viewModel.preferGeminiTranscription.collectAsState().value,
+                                onTogglePreferGeminiTranscription = { viewModel.togglePreferGeminiTranscription() },
+                                sleepTimerMinutes = viewModel.sleepTimerMinutes.collectAsState().value,
+                                onCancelSleepTimer = { viewModel.cancelSleepTimer() },
                                 isTtsEnabled = isTtsEnabled,
                                 onToggleTts = { viewModel.toggleTts() },
-                                onTestBackgroundCommand = { viewModel.executeBackgroundCommand(it) },
                                 onResetAssistant = { viewModel.resetAssistant() }
                             )
                         }
@@ -263,6 +245,7 @@ fun AssistantDashboard(
     audioRms: Float,
     transcribedText: String,
     speechError: String?,
+    isTranscribing: Boolean,
     speechLanguage: String,
     onToggleLanguage: () -> Unit,
     manualQueryText: String,
@@ -289,6 +272,7 @@ fun AssistantDashboard(
                 audioRms = audioRms,
                 transcribedText = transcribedText,
                 speechError = speechError,
+                isTranscribing = isTranscribing,
                 speechLanguage = speechLanguage,
                 onToggleLanguage = onToggleLanguage,
                 manualQueryText = manualQueryText,
@@ -410,10 +394,7 @@ fun AssistantDashboard(
             }
             is AssistantUiState.Success -> {
                 item {
-                    AiThinkingCard(
-                        response = assistantState.response,
-                        actionResult = assistantState.actionResult
-                    )
+                    AiThinkingCard(response = assistantState.response)
                 }
             }
             is AssistantUiState.Error -> {
@@ -425,10 +406,7 @@ fun AssistantDashboard(
             is AssistantUiState.Listening -> {
                 if (history.isNotEmpty()) {
                     item {
-                        AiThinkingCard(
-                            response = history.first(),
-                            actionResult = ""
-                        )
+                        AiThinkingCard(response = history.first())
                     }
                 }
             }
@@ -471,6 +449,7 @@ fun VoiceInteractionHud(
     audioRms: Float,
     transcribedText: String,
     speechError: String?,
+    isTranscribing: Boolean,
     speechLanguage: String,
     onToggleLanguage: () -> Unit,
     manualQueryText: String,
@@ -531,7 +510,11 @@ fun VoiceInteractionHud(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isListening) "Таныг сонсож байна... Ярина уу" else "Дуут туслах бэлэн",
+                    text = when {
+                        isTranscribing -> "Gemini яриаг бичиж байна..."
+                        isListening -> "Таныг сонсож байна... Ярина уу"
+                        else -> "Дуут туслах бэлэн"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (isListening) NeonCyan else Color.White,
@@ -764,7 +747,7 @@ fun ThinkingStateCard(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = if (isHighThinking) "Gemini 4 Argon • Гүн эргэцүүлэн бодож байна..." else "Шуурхай үйлдэл боловсруулж байна...",
+                text = if (isHighThinking) "$model • Гүнзгий бодож байна..." else "$model • Боловсруулж байна...",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (isHighThinking) ThinkingGold else NeonCyan
