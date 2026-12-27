@@ -17,8 +17,12 @@ import com.example.companion.CompanionManager
 import com.example.companion.CompanionProtocol
 import com.example.companion.CompanionUiState
 import com.example.companion.PairedDevice
+import com.example.companion.PrefsStore
 import com.example.companion.RemoteKey
 import com.example.companion.YouTubeTarget
+import com.example.relay.FirebaseRelayBackend
+import com.example.relay.RelayManager
+import com.example.relay.RelayUiState
 import com.example.data.live.LiveConversation
 import com.example.data.live.LiveState
 import com.example.data.live.LiveTurn
@@ -275,8 +279,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         applySideEffects(response)
         _assistantState.value = AssistantUiState.Success(response)
         _history.value = (listOf(response) + _history.value).take(16)
-        if (turn.userText.isNotBlank()) companion.publish(true, turn.userText)
-        companion.publish(false, response.finalAnswer)
+        if (turn.userText.isNotBlank()) publishToPhones(true, turn.userText)
+        publishToPhones(false, response.finalAnswer)
     }
 
     private fun hasInternet(): Boolean {
@@ -350,14 +354,14 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             model = if (isAiConfigured) ModelRouter.modelFor(deep) else AssistantEngine.OFFLINE_LABEL,
             isHighThinking = deep
         )
-        companion.publish(fromUser = true, text = prompt)
+        publishToPhones(fromUser = true, text = prompt)
         return try {
             val response = engine.process(prompt, _forceHighThinking.value, canStartActivities = isScreenVisible)
             applySideEffects(response)
             _assistantState.value = AssistantUiState.Success(response)
             if (_isTtsEnabled.value) ttsManager.speak(response.finalAnswer)
             _history.value = (listOf(response) + _history.value).take(16)
-            companion.publish(fromUser = false, text = response.finalAnswer)
+            publishToPhones(fromUser = false, text = response.finalAnswer)
             response
         } catch (e: Exception) {
             android.util.Log.e(TAG, "Assistant request failed", e)
@@ -372,11 +376,36 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     val companion = CompanionManager(application) { device, command -> handlePhoneCommand(device, command) }
     val companionUi: StateFlow<CompanionUiState> = companion.ui
 
+    /** Phones paired through Firebase, from any network; see [RelayManager]. */
+    val relay: RelayManager = run {
+        val config = FirebaseRelayBackend.configFor(application)
+        val backend = config?.let { runCatching { FirebaseRelayBackend(it.databaseUrl) }.getOrNull() }
+        RelayManager(
+            config, backend, PrefsStore(application), viewModelScope,
+            onCommand = { device, command -> handlePhoneCommand(device, command) }
+        )
+    }
+    val relayUi: StateFlow<RelayUiState> = relay.ui
+
     fun startCompanion() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { companion.start() }
+        relay.start()
     }
 
-    fun stopCompanion() = companion.stop()
+    fun stopCompanion() {
+        companion.stop()
+        relay.stop()
+    }
+
+    fun newRelayCode() = relay.newCode()
+
+    fun removeRelayPhone(id: String) = relay.removePhone(id)
+
+    /** Adds a line to the conversation on every paired phone, local or over the internet. */
+    private fun publishToPhones(fromUser: Boolean, text: String) {
+        companion.publish(fromUser, text)
+        relay.publish(fromUser, text)
+    }
 
     fun newPairingCode() = companion.newCode()
 
@@ -385,10 +414,11 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     private suspend fun handlePhoneCommand(device: PairedDevice, command: CompanionCommand): CommandResult =
         withContext(kotlinx.coroutines.Dispatchers.Main) {
             when (command) {
-                is CompanionCommand.Text -> {
-                    val response = processPrompt(command.text)
-                    if (response == null) CommandResult(false, "Алдаа гарлаа.")
-                    else CommandResult(response.outcomes.all { it.succeeded }, response.finalAnswer)
+                is CompanionCommand.Text -> runPhonePrompt(command.text)
+                is CompanionCommand.Audio -> {
+                    val text = GeminiService.transcribe(getApplication(), command.wav, _speechLanguage.value)
+                    if (text == null) CommandResult(false, "Яриаг таньж чадсангүй. Дахин оролдоно уу.")
+                    else runPhonePrompt(text)
                 }
                 is CompanionCommand.Key -> when (command.key) {
                     RemoteKey.VOLUME_UP -> {
@@ -412,6 +442,12 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+    private suspend fun runPhonePrompt(text: String): CommandResult {
+        val response = processPrompt(text) ?: return CommandResult(false, "Алдаа гарлаа.")
+        // processPrompt already put the question and the answer in the phones' conversation.
+        return CommandResult(response.outcomes.all { it.succeeded }, response.finalAnswer, alreadyPublished = true)
+    }
+
     private fun openYouTube(target: YouTubeTarget, device: PairedDevice): CommandResult {
         val app = getApplication<Application>()
         val uris = listOf(
@@ -426,8 +462,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             if (intent.resolveActivity(app.packageManager) == null) continue
             return try {
                 app.startActivity(intent)
-                companion.publish(false, "${device.name}: YouTube холбоосыг нээлээ.")
-                CommandResult(true, "YouTube дээр нээлээ.")
+                publishToPhones(false, "${device.name}: YouTube холбоосыг нээлээ.")
+                CommandResult(true, "YouTube дээр нээлээ.", alreadyPublished = true)
             } catch (e: Exception) {
                 CommandResult(false, "YouTube-ийг нээж чадсангүй.")
             }
@@ -477,6 +513,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         super.onCleared()
         companion.stop()
+        relay.stop()
         live.stop()
         speechManager.destroy()
         ttsManager.shutdown()

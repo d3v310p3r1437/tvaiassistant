@@ -220,7 +220,10 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                             PhoneCompanionScreen(
                                 state = viewModel.companionUi.collectAsState().value,
                                 onNewCode = { viewModel.newPairingCode() },
-                                onRemoveDevice = { viewModel.removePhone(it) }
+                                onRemoveDevice = { viewModel.removePhone(it) },
+                                relay = viewModel.relayUi.collectAsState().value,
+                                onNewRelayCode = { viewModel.newRelayCode() },
+                                onRemoveRelayPhone = { viewModel.removeRelayPhone(it) }
                             )
                         }
 

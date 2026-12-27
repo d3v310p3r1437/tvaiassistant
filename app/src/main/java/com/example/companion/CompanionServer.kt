@@ -15,7 +15,12 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 /** What the TV answered to a phone's command. */
-data class CommandResult(val ok: Boolean, val message: String)
+data class CommandResult(
+    val ok: Boolean,
+    val message: String,
+    /** True when the answer already went to the phones' conversation, so it is not sent twice. */
+    val alreadyPublished: Boolean = false
+)
 
 /** One line of the conversation, shown on the phone. */
 data class CompanionEvent(val id: Long, val fromUser: Boolean, val text: String)

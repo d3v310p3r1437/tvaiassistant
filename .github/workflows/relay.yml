@@ -1,0 +1,48 @@
+name: Relay (phone page and database rules)
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["firebase/**", ".github/workflows/relay.yml"]
+  pull_request:
+    paths: ["firebase/**", ".github/workflows/relay.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firebase
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: firebase/package-lock.json
+
+      # The Realtime Database emulator in firebase-tools needs Java 25 or newer.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Phone page unit tests
+        run: npm test
+
+      - name: Build the phone page
+        run: npm run build
+
+      - name: Database rules tests (emulator)
+        run: npm run test:rules
