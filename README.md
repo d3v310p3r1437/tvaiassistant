@@ -105,6 +105,24 @@ Android 10+ нь апп ТВ асахад өөрөө нээгдэх, Android 14+
 > `google-services.json` доторх `api_key` нь Firebase төслийн нийтэд ил танигч бөгөөд Gemini API түлхүүр биш.
 > Gemini-ийн түлхүүр Firebase серверт үлдэнэ.
 
+### GitHub Actions-д Firebase тохиргоо холбох
+
+Actions-ийн APK-д Firebase орохын тулд `google-services.json`-г репоны secret болгон нэмнэ:
+
+1. GitHub дээр репо → **Settings → Secrets and variables → Actions** → **New repository secret**.
+2. Name: `GOOGLE_SERVICES_JSON`.
+3. Secret: `google-services.json` файлын **бүх агуулгыг** хуулж тавина → **Add secret**.
+4. **Actions** табаас сүүлийн build-ийг дахин ажиллуулна эсвэл шинэ commit push хийнэ.
+   Build-ийн хураангуйд "google-services.json written from the GOOGLE_SERVICES_JSON secret" гэж гарна.
+
+- Secret байхгүй үед (эсвэл fork-оос ирсэн PR-д) build өмнөх шигээ Firebase-гүй явна.
+- Файл буруу JSON эсвэл `com.aistudio.tvassistant.zkwp` багцын апп агуулаагүй бол build тодорхой
+  алдааны мэдэгдэлтэй зогсоно. Файлын агуулга log-д хэвлэгдэхгүй.
+- APK-ийн түлхүүр шалгалт `google-services.json` доторх Firebase танигчийг зөвшөөрнө. Бусад Google API
+  түлхүүр эсвэл `key=`-тэй Gemini URL олдвол build унана (`tools/ci/apk_key_check.py`).
+- Репо нийтийн тул **app-debug-apk** artifact-ыг GitHub-д нэвтэрсэн хэн ч татаж чадна. Доторх Firebase
+  танигч нууц биш, харин AI Logic-ийн App Check enforcement-ийг асаавал Gemini-г зөвхөн таны апп дуудна.
+
 ## Build хийх
 
 Шаардлага: JDK 21, Android SDK (compileSdk 36).
@@ -121,7 +139,8 @@ keytool -genkeypair -keystore debug.keystore -storepass android -alias androidde
 ТВ-д суулгах: `adb connect <ТВ-ийн IP>` → `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 
 APK файлыг репод хадгалахгүй. GitHub Actions (`.github/workflows/android.yml`) push бүрт тест ажиллуулж,
-debug APK-г **app-debug-apk** artifact болгон хадгалдаг бөгөөд APK дотор Google API түлхүүр байгаа эсэхийг шалгадаг.
+debug APK-г **app-debug-apk** artifact болгон хадгалдаг бөгөөд APK дотор Gemini API түлхүүр байгаа эсэхийг шалгадаг
+(Firebase танигчаас бусад).
 
 ## Бүтэц
 

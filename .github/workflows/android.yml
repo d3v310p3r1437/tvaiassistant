@@ -30,6 +30,25 @@ jobs:
       - name: Speech eval tool tests
         run: python3 -m unittest discover -s tools/stt_eval -v
 
+      - name: CI check tool tests
+        run: python3 -m unittest discover -s tools/ci -v
+
+      # Firebase config comes from the repository secret GOOGLE_SERVICES_JSON (the whole file).
+      # Without it (not set yet, or a pull request from a fork) the app builds as before, with
+      # Gemini switched off. The file contents are never printed.
+      - name: Firebase config from secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::notice title=Firebase::GOOGLE_SERVICES_JSON secret is not set; building without Firebase (Gemini off)"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 tools/ci/check_google_services.py app/google-services.json com.aistudio.tvassistant.zkwp
+          echo "::notice title=Firebase::google-services.json written from the GOOGLE_SERVICES_JSON secret"
+
       - name: Create debug keystore
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
@@ -55,13 +74,14 @@ jobs:
       - name: Build debug APK
         run: ./gradlew --no-configuration-cache assembleDebug
 
+      # Allows only the Firebase config key from google-services.json; any other Google API key
+      # or a keyed Gemini URL fails the build.
       - name: Check that no Gemini API key is in the APK
-        run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          if unzip -p "$apk" | grep -a -E -q 'AIza[0-9A-Za-z_-]{35}|generativelanguage\.googleapis\.com/v1beta/models/.*key='; then
-            echo "Found something that looks like a Google API key or a keyed Gemini URL in the APK" >&2
-            exit 1
-          fi
+        run: python3 tools/ci/apk_key_check.py app/build/outputs/apk/debug/app-debug.apk app/google-services.json
+
+      - name: Remove google-services.json
+        if: always()
+        run: rm -f app/google-services.json
 
       - uses: actions/upload-artifact@v4
         if: always()
