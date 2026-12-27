@@ -46,7 +46,8 @@ class FavoritesStore(private val store: KeyValueStore, private val clock: () -> 
         val index = items.indexOfFirst { it.kind == kind && it.value.equals(clean, ignoreCase = true) }
         if (index >= 0) {
             val old = items[index]
-            items[index] = old.copy(value = clean, count = old.count + 1, lastUsed = clock())
+            // Keep the first spelling, so "Voo" does not turn into "voo".
+            items[index] = old.copy(count = old.count + 1, lastUsed = clock())
         } else {
             items += Favorite(kind, clean, 1, clock())
         }
