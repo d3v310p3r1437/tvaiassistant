@@ -53,7 +53,22 @@ class CompanionServer(
     private fun eventsSince(since: Long): List<CompanionEvent> = events.filter { it.id > since }
 
     override fun serve(session: IHTTPSession): Response = try {
-        route(session)
+        // Read the whole body up front, even when the request is then refused: NanoHTTPD keeps the
+        // connection open, and unread body bytes would be taken as the start of the next request.
+        val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
+        if (length > MAX_BODY) {
+            json(Response.Status.BAD_REQUEST, JSONObject().put("error", "too_large"))
+        } else {
+            val body = if (length > 0) {
+                val files = HashMap<String, String>()
+                session.parseBody(files)
+                files["postData"]
+            } else {
+                null
+            }
+            currentBody.set(body)
+            route(session)
+        }
     } catch (e: Exception) {
         Log.w(TAG, "Request failed: ${session.uri}", e)
         json(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "server"))
@@ -133,12 +148,12 @@ class CompanionServer(
         }
     }
 
+    /** Body of the request being served on this thread, read in [serve]. */
+    private val currentBody = ThreadLocal<String?>()
+
+    @Suppress("UNUSED_PARAMETER")
     private fun readJson(session: IHTTPSession): JSONObject? {
-        val length = session.headers["content-length"]?.toIntOrNull() ?: return null
-        if (length <= 0 || length > MAX_BODY) return null
-        val files = HashMap<String, String>()
-        session.parseBody(files)
-        val raw = files["postData"] ?: return null
+        val raw = currentBody.get() ?: return null
         return try {
             JSONObject(raw)
         } catch (e: Exception) {
