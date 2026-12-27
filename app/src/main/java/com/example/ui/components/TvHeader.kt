@@ -313,6 +313,7 @@ fun TvHeader(
                     val icon = when (tab) {
                         TvNavTab.ASSISTANT -> Icons.Default.Mic
                         TvNavTab.WEATHER -> Icons.Default.Cloud
+                        TvNavTab.PHONE -> Icons.Default.QrCode
                         TvNavTab.QUICK_ACTIONS -> Icons.Default.Bolt
                         TvNavTab.AMBIENT -> Icons.Default.Bedtime
                         TvNavTab.SETTINGS -> Icons.Default.Settings
@@ -393,7 +394,7 @@ fun TvBottomNavigationBar(
         val navItems = listOf(
             TvNavTab.ASSISTANT to Icons.Default.Mic,
             TvNavTab.WEATHER to Icons.Default.Cloud,
-            TvNavTab.QUICK_ACTIONS to Icons.Default.Bolt,
+            TvNavTab.PHONE to Icons.Default.QrCode,
             TvNavTab.SETTINGS to Icons.Default.Settings
         )
 
@@ -402,6 +403,7 @@ fun TvBottomNavigationBar(
             val label = when (tab) {
                 TvNavTab.ASSISTANT -> "AI Туслах"
                 TvNavTab.WEATHER -> "Цаг агаар"
+                TvNavTab.PHONE -> "Утас"
                 TvNavTab.QUICK_ACTIONS -> "Тушаалууд"
                 TvNavTab.SETTINGS -> "Тохиргоо"
                 else -> tab.title
