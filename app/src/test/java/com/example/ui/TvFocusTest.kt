@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "television-w960dp-h540dp")
+@Config(sdk = [36], qualifiers = "w960dp-h540dp-television")
 class TvFocusTest {
 
     @get:Rule

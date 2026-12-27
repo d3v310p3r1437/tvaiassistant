@@ -50,6 +50,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash tools/screens/tv_capture.sh app/build/outputs/apk/debug/app-debug.apk screenshots/tv
 
+      - name: Screenshots in the log
+        if: always()
+        run: bash tools/screens/print_shots.sh screenshots/tv
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -72,8 +76,10 @@ jobs:
           npm install --no-save playwright@1.49.1 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
           cd "$GITHUB_WORKSPACE"
-          NODE_PATH=/tmp/shots/node_modules cp tools/screens/phone_capture.mjs /tmp/shots/
+          cp tools/screens/phone_capture.mjs /tmp/shots/
           node /tmp/shots/phone_capture.mjs "$GITHUB_WORKSPACE/screenshots/phone"
+      - name: Screenshots in the log
+        run: bash tools/screens/print_shots.sh screenshots/phone
       - uses: actions/upload-artifact@v4
         if: always()
         with:
