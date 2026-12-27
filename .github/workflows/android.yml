@@ -27,6 +27,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # The debug signing config expects debug.keystore in the repo root; it is not committed.
+      - name: Speech eval tool tests
+        run: python3 -m unittest discover -s tools/stt_eval -v
+
       - name: Create debug keystore
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \

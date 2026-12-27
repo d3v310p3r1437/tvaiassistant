@@ -99,11 +99,38 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
     val history by viewModel.history.collectAsState()
     val forceHighThinking by viewModel.forceHighThinking.collectAsState()
 
-    val isListening by viewModel.speechManager.isListening.collectAsState()
-    val audioRms by viewModel.speechManager.audioRms.collectAsState()
-    val transcribedText by viewModel.speechManager.transcribedText.collectAsState()
+    val sttListening by viewModel.speechManager.isListening.collectAsState()
+    val sttRms by viewModel.speechManager.audioRms.collectAsState()
+    val sttText by viewModel.speechManager.transcribedText.collectAsState()
     val speechError by viewModel.speechManager.speechError.collectAsState()
     val isTranscribing by viewModel.speechManager.isTranscribing.collectAsState()
+
+    // Gemini Live conversation (when switched on and online).
+    val liveState by viewModel.live.state.collectAsState()
+    val liveMic by viewModel.live.micLevel.collectAsState()
+    val liveUser by viewModel.live.userText.collectAsState()
+    val liveAssistant by viewModel.live.assistantText.collectAsState()
+    val liveLatency by viewModel.live.lastLatencyMs.collectAsState()
+    val liveOn = liveState in setOf(
+        com.example.data.live.LiveState.CONNECTING,
+        com.example.data.live.LiveState.LISTENING,
+        com.example.data.live.LiveState.ASSISTANT_SPEAKING,
+        com.example.data.live.LiveState.RECONNECTING
+    )
+    val isListening = sttListening || liveOn
+    val audioRms = if (liveOn) liveMic else sttRms
+    val transcribedText = when {
+        liveOn && liveAssistant.isNotBlank() -> "$liveUser\n→ $liveAssistant"
+        liveOn -> liveUser
+        else -> sttText
+    }
+    val liveStatus: String? = when (liveState) {
+        com.example.data.live.LiveState.CONNECTING -> "Gemini Live-тэй холбогдож байна..."
+        com.example.data.live.LiveState.LISTENING -> "Шууд яриа: ярина уу" + (liveLatency?.let { " (сүүлийн хариу $it мс)" } ?: "")
+        com.example.data.live.LiveState.ASSISTANT_SPEAKING -> "Туслах ярьж байна, таслан ярьж болно"
+        com.example.data.live.LiveState.RECONNECTING -> "Холболтыг сэргээж байна..."
+        else -> null
+    }
 
     val isBackgroundRunning by viewModel.isBackgroundServiceRunning.collectAsState()
     val isTtsEnabled by viewModel.isTtsEnabled.collectAsState()
@@ -167,6 +194,7 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 transcribedText = transcribedText,
                                 speechError = speechError,
                                 isTranscribing = isTranscribing,
+                                liveStatus = liveStatus,
                                 speechLanguage = speechLanguage,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 manualQueryText = manualQueryText,
@@ -228,6 +256,15 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 onCancelSleepTimer = { viewModel.cancelSleepTimer() },
                                 isTtsEnabled = isTtsEnabled,
                                 onToggleTts = { viewModel.toggleTts() },
+                                liveMode = viewModel.liveMode.collectAsState().value,
+                                onToggleLiveMode = { viewModel.toggleLiveMode() },
+                                voiceSettings = viewModel.voiceSettings.collectAsState().value,
+                                onNextVoice = { viewModel.nextVoice() },
+                                onNextPace = { viewModel.nextPace() },
+                                onToggleInterruptions = { viewModel.toggleInterruptions() },
+                                useGeminiVoice = viewModel.useGeminiVoice.collectAsState().value,
+                                onToggleGeminiVoice = { viewModel.toggleGeminiVoice() },
+                                onPreviewVoice = { viewModel.previewVoice() },
                                 onResetAssistant = { viewModel.resetAssistant() }
                             )
                         }
@@ -246,6 +283,7 @@ fun AssistantDashboard(
     transcribedText: String,
     speechError: String?,
     isTranscribing: Boolean,
+    liveStatus: String?,
     speechLanguage: String,
     onToggleLanguage: () -> Unit,
     manualQueryText: String,
@@ -273,6 +311,7 @@ fun AssistantDashboard(
                 transcribedText = transcribedText,
                 speechError = speechError,
                 isTranscribing = isTranscribing,
+                liveStatus = liveStatus,
                 speechLanguage = speechLanguage,
                 onToggleLanguage = onToggleLanguage,
                 manualQueryText = manualQueryText,
@@ -450,6 +489,7 @@ fun VoiceInteractionHud(
     transcribedText: String,
     speechError: String?,
     isTranscribing: Boolean,
+    liveStatus: String?,
     speechLanguage: String,
     onToggleLanguage: () -> Unit,
     manualQueryText: String,
@@ -511,6 +551,7 @@ fun VoiceInteractionHud(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when {
+                        liveStatus != null -> liveStatus
                         isTranscribing -> "Gemini яриаг бичиж байна..."
                         isListening -> "Таныг сонсож байна... Ярина уу"
                         else -> "Дуут туслах бэлэн"

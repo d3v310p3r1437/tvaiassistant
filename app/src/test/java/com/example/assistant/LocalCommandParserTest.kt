@@ -45,11 +45,33 @@ class LocalCommandParserTest {
 
     @Test
     fun otherCommands_areLeftToGemini() {
-        assertNull(LocalCommandParser.parse("YouTube нээ"))
         assertNull(LocalCommandParser.parse("Цаг агаар ямар байна"))
         assertNull(LocalCommandParser.parse("дууны түвшин хэд байгаа бол, бас кино санал болгооч"))
         assertNull(LocalCommandParser.parse("дууг 150 болго"))
         assertNull(LocalCommandParser.parse(""))
+    }
+
+    @Test
+    fun openApp_offline() {
+        val a = LocalCommandParser.parse("YouTube нээ")!!
+        assertEquals(AssistantActionType.OPEN_APP, a.type)
+        assertEquals("youtube", a.parameter)
+        assertEquals("netflix", LocalCommandParser.parse("Netflix-ийг нээ")!!.parameter)
+        assertEquals("spotify", LocalCommandParser.parse("open Spotify")!!.parameter)
+        // "дууг нээ" is unmute, not an app called "дууг".
+        assertEquals(AssistantActionType.UNMUTE_VOLUME, LocalCommandParser.parse("дууг нээ")!!.type)
+        assertNull(LocalCommandParser.parse("нээ"))
+    }
+
+    @Test
+    fun sleepTimer_offline() {
+        val a = LocalCommandParser.parse("30 минутын дараа дууг хаа")!!
+        assertEquals(AssistantActionType.SET_SLEEP_TIMER, a.type)
+        assertEquals(30, a.numericValue)
+        assertEquals(45, LocalCommandParser.parse("45 минутын дараа унтраа")!!.numericValue)
+        assertEquals(0, LocalCommandParser.parse("унтах цагийг цуцал")!!.numericValue)
+        assertNull(LocalCommandParser.parse("500 минутын дараа унтраа"))
+        assertNull(LocalCommandParser.parse("30 минутын дараа"))
     }
 
     @Test

@@ -11,6 +11,12 @@ import com.example.data.api.WeatherResult
 import com.example.data.api.WeatherService
 import com.example.data.assistant.AssistantEngine
 import com.example.data.assistant.ModelRouter
+import com.example.data.live.LiveConversation
+import com.example.data.live.LiveState
+import com.example.data.live.LiveTurn
+import com.example.data.live.SpeechPace
+import com.example.data.live.VoiceCatalog
+import com.example.data.live.VoiceSettings
 import com.example.data.model.AiThinkingResponse
 import com.example.data.model.AssistantActionType
 import com.example.data.model.QuickVoiceCommand
@@ -43,7 +49,7 @@ sealed interface AssistantUiState {
 
 class TvAssistantViewModel(application: Application) : AndroidViewModel(application) {
     private val actionExecutor = TvActionExecutor(application)
-    val ttsManager = TextToSpeechManager(application)
+    val ttsManager = TextToSpeechManager(application, viewModelScope)
     val speechManager = SpeechManager(application, viewModelScope) { ttsManager.isSpeaking.value }
 
     private val engine = AssistantEngine(application) { action, canStart ->
@@ -51,6 +57,23 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private val prefs = application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Spoken conversation over Gemini Live; used when it is switched on and Firebase is set up. */
+    val live = LiveConversation(
+        application,
+        viewModelScope,
+        runAction = { action -> actionExecutor.execute(action, canStartActivities = isScreenVisible) },
+        onTurn = { turn -> onLiveTurn(turn) }
+    )
+
+    private val _liveMode = MutableStateFlow(prefs.getBoolean(KEY_LIVE, true))
+    val liveMode: StateFlow<Boolean> = _liveMode.asStateFlow()
+
+    private val _voiceSettings = MutableStateFlow(loadVoiceSettings())
+    val voiceSettings: StateFlow<VoiceSettings> = _voiceSettings.asStateFlow()
+
+    private val _useGeminiVoice = MutableStateFlow(prefs.getBoolean(KEY_GEMINI_VOICE, true))
+    val useGeminiVoice: StateFlow<Boolean> = _useGeminiVoice.asStateFlow()
 
     /** Set by the activity: true while the assistant screen is visible. */
     @Volatile
@@ -105,11 +128,25 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     )
 
     init {
+        ttsManager.voiceSettings = _voiceSettings.value
+        ttsManager.useGeminiVoice = _useGeminiVoice.value
         speechManager.preferGeminiTranscription = _preferGeminiTranscription.value
         speechManager.onResultListener = { recognizedText -> submitVoicePrompt(recognizedText) }
         speechManager.onNoResultListener = {
             if (_assistantState.value is AssistantUiState.Listening) {
                 _assistantState.value = AssistantUiState.Idle
+            }
+        }
+        viewModelScope.launch {
+            live.state.collect { state ->
+                when (state) {
+                    LiveState.IDLE -> if (_assistantState.value is AssistantUiState.Listening) {
+                        _assistantState.value = AssistantUiState.Idle
+                    }
+                    LiveState.ERROR -> _assistantState.value =
+                        AssistantUiState.Error(live.error.value ?: "Шууд яриа зогслоо.")
+                    else -> Unit
+                }
             }
         }
         viewModelScope.launch {
@@ -192,6 +229,9 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /** Whether a mic press will open a Gemini Live conversation rather than one-shot listening. */
+    fun willUseLive(): Boolean = _liveMode.value && isAiConfigured && hasInternet()
+
     fun startListening() {
         // Stop talking first so the microphone does not pick up the TV's own voice.
         ttsManager.stop()
@@ -199,11 +239,86 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             _assistantState.value = AssistantUiState.Error("Арын горим сонсож байна. Шууд хэлээрэй, эсвэл тохиргооноос унтраана уу.")
             return
         }
+        if (willUseLive()) {
+            if (live.isActive) {
+                live.stop()
+                _assistantState.value = AssistantUiState.Idle
+            } else {
+                _assistantState.value = AssistantUiState.Listening(_speechLanguage.value)
+                live.start(_voiceSettings.value)
+            }
+            return
+        }
+        // No internet or Live switched off: one command at a time, with the offline parser as backup.
         _assistantState.value = AssistantUiState.Listening(_speechLanguage.value)
         speechManager.startListening(_speechLanguage.value)
     }
 
+    private fun onLiveTurn(turn: LiveTurn) {
+        val response = AiThinkingResponse(
+            rawPrompt = turn.userText.ifBlank { "(яриа)" },
+            finalAnswer = turn.assistantText.ifBlank { turn.outcomes.joinToString(" ") { it.message } },
+            actions = turn.outcomes.map { it.action },
+            outcomes = turn.outcomes,
+            modelUsed = LiveConversation.MODEL_LIVE + (turn.latencyMs?.let { " • ${it} мс" } ?: "")
+        )
+        applySideEffects(response)
+        _assistantState.value = AssistantUiState.Success(response)
+        _history.value = (listOf(response) + _history.value).take(16)
+    }
+
+    private fun hasInternet(): Boolean {
+        val cm = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    fun toggleLiveMode() {
+        _liveMode.value = !_liveMode.value
+        prefs.edit().putBoolean(KEY_LIVE, _liveMode.value).apply()
+        if (!_liveMode.value) live.stop()
+    }
+
+    fun nextVoice() = updateVoice(_voiceSettings.value.copy(voice = VoiceCatalog.next(_voiceSettings.value.voice)))
+
+    fun nextPace() = updateVoice(_voiceSettings.value.copy(pace = _voiceSettings.value.pace.next()))
+
+    fun toggleInterruptions() =
+        updateVoice(_voiceSettings.value.copy(allowInterruptions = !_voiceSettings.value.allowInterruptions))
+
+    fun toggleGeminiVoice() {
+        _useGeminiVoice.value = !_useGeminiVoice.value
+        ttsManager.useGeminiVoice = _useGeminiVoice.value
+        prefs.edit().putBoolean(KEY_GEMINI_VOICE, _useGeminiVoice.value).apply()
+    }
+
+    /** Plays a short Mongolian sample so the user can hear the chosen voice and pace. */
+    fun previewVoice() {
+        ttsManager.stop()
+        ttsManager.speak("Сайн байна уу. Би таны ТВ-ийн туслах. Энэ миний хоолой.")
+    }
+
+    private fun updateVoice(settings: VoiceSettings) {
+        _voiceSettings.value = settings
+        ttsManager.voiceSettings = settings
+        prefs.edit()
+            .putString(KEY_VOICE, settings.voice)
+            .putString(KEY_PACE, settings.pace.name)
+            .putBoolean(KEY_INTERRUPT, settings.allowInterruptions)
+            .apply()
+        // A running live conversation keeps its voice; the next one uses the new settings.
+    }
+
+    private fun loadVoiceSettings(): VoiceSettings {
+        val voice = prefs.getString(KEY_VOICE, VoiceCatalog.DEFAULT)?.takeIf { VoiceCatalog.isKnown(it) } ?: VoiceCatalog.DEFAULT
+        val pace = runCatching { SpeechPace.valueOf(prefs.getString(KEY_PACE, SpeechPace.NORMAL.name)!!) }
+            .getOrDefault(SpeechPace.NORMAL)
+        return VoiceSettings(voice, pace, prefs.getBoolean(KEY_INTERRUPT, true))
+    }
+
     fun stopListening() {
+        live.stop()
         speechManager.stopListening()
         if (_assistantState.value is AssistantUiState.Listening) {
             _assistantState.value = AssistantUiState.Idle
@@ -265,6 +380,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     fun cancelSleepTimer() = SleepTimer.cancel()
 
     fun resetAssistant() {
+        live.stop()
         ttsManager.stop()
         speechManager.stopListening()
         engine.clearHistory()
@@ -273,6 +389,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        live.stop()
         speechManager.destroy()
         ttsManager.shutdown()
     }
@@ -284,5 +401,10 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         private const val KEY_DEEP = "force_deep_thinking"
         private const val KEY_TTS = "tts_enabled"
         private const val KEY_GEMINI_STT = "prefer_gemini_transcription"
+        private const val KEY_LIVE = "live_mode"
+        private const val KEY_VOICE = "voice_name"
+        private const val KEY_PACE = "speech_pace"
+        private const val KEY_INTERRUPT = "allow_interruptions"
+        private const val KEY_GEMINI_VOICE = "gemini_voice_for_mongolian"
     }
 }

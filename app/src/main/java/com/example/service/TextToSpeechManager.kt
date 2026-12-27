@@ -6,16 +6,47 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.data.live.VoiceSettings
+import com.example.service.audio.PcmPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Wraps the system text-to-speech engine. [isSpeaking] lets the microphone code wait until the TV
- * has finished talking, so the assistant never hears its own voice as a new command.
+ * Speaks answers aloud. [isSpeaking] lets the microphone code wait until the TV has finished
+ * talking, so the assistant never hears its own voice as a new command.
+ *
+ * Most TVs have no Mongolian voice. Then, when [scope] is given, [useGeminiVoice] is on and
+ * Firebase is set up, Mongolian text is read by Gemini 3.8 Flash TTS instead of the system engine.
  */
-class TextToSpeechManager(context: Context) : TextToSpeech.OnInitListener {
+class TextToSpeechManager(
+    context: Context,
+    private val scope: CoroutineScope? = null
+) : TextToSpeech.OnInitListener {
+    private val appContext = context.applicationContext
+    private var geminiJob: Job? = null
+    private var geminiPlayer: PcmPlayer? = null
+    private var geminiUtteranceId: String? = null
+
+    /** Voice and pace used for Gemini speech and the system engine's rate. */
+    @Volatile
+    var voiceSettings: VoiceSettings = VoiceSettings()
+        set(value) {
+            field = value
+            try {
+                tts?.setSpeechRate(value.pace.androidRate)
+            } catch (_: Exception) {
+            }
+        }
+
+    /** Read Mongolian with Gemini when the TV has no Mongolian voice. */
+    @Volatile
+    var useGeminiVoice: Boolean = true
+
     private val TAG = "TextToSpeechManager"
     private var tts: TextToSpeech? = null
     private var isInitialized = false
@@ -50,7 +81,7 @@ class TextToSpeechManager(context: Context) : TextToSpeech.OnInitListener {
                 Log.w(TAG, "No Mongolian TTS voice on this device; using the default voice.")
                 engine.language = Locale.getDefault()
             }
-            engine.setSpeechRate(0.95f)
+            engine.setSpeechRate(voiceSettings.pace.androidRate)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     _isSpeaking.value = true
@@ -80,8 +111,58 @@ class TextToSpeechManager(context: Context) : TextToSpeech.OnInitListener {
      * available at all, so callers can always rely on it to continue.
      */
     fun speak(text: String, onDone: (() -> Unit)? = null) {
-        val engine = tts
         val clean = cleanForSpeech(text)
+        stopGemini()
+        val speechScope = scope
+        if (speechScope != null && useGeminiVoice && !hasMongolianVoice && GeminiSpeech.looksMongolian(clean)) {
+            speakWithGemini(speechScope, clean, onDone)
+            return
+        }
+        speakWithEngine(clean, onDone)
+    }
+
+    private fun speakWithGemini(speechScope: CoroutineScope, clean: String, onDone: (() -> Unit)?) {
+        val id = "gemini_${System.nanoTime()}"
+        geminiUtteranceId = id
+        synchronized(doneCallbacks) { doneCallbacks[id] = onDone ?: {} }
+        _isSpeaking.value = true
+        geminiJob = speechScope.launch {
+            val audio = GeminiSpeech.synthesize(appContext, clean, voiceSettings)
+            if (audio == null) {
+                // Gemini could not read it: fall back to the system voice.
+                synchronized(doneCallbacks) { doneCallbacks.remove(id) }
+                geminiUtteranceId = null
+                speakWithEngine(clean, onDone)
+                return@launch
+            }
+            val player = PcmPlayer(speechScope, audio.sampleRate)
+            geminiPlayer = player
+            player.onDrained = {
+                player.stop()
+                if (geminiPlayer === player) geminiPlayer = null
+                if (geminiUtteranceId == id) geminiUtteranceId = null
+                finished(id)
+            }
+            player.start()
+            player.enqueue(audio.pcm)
+        }
+    }
+
+    private fun stopGemini() {
+        geminiJob?.cancel()
+        geminiJob = null
+        geminiPlayer?.let {
+            it.onDrained = null
+            it.stop()
+        }
+        geminiPlayer = null
+        // Release whoever was waiting for the cancelled Gemini speech to end.
+        geminiUtteranceId?.let { finished(it) }
+        geminiUtteranceId = null
+    }
+
+    private fun speakWithEngine(clean: String, onDone: (() -> Unit)?) {
+        val engine = tts
         if (!isInitialized || engine == null || clean.isBlank()) {
             onDone?.let { mainHandler.post(it) }
             return
@@ -100,6 +181,7 @@ class TextToSpeechManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        stopGemini()
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -114,6 +196,7 @@ class TextToSpeechManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun shutdown() {
+        stopGemini()
         try {
             tts?.stop()
             tts?.shutdown()
