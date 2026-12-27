@@ -55,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -206,10 +207,12 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                     }
                 }
 
-                // Dynamic Main Body
+                // Dynamic Main Body. Clipped, so content scrolled up never draws over the tabs
+                // (the mic button's glow used to cover the selected tab).
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .padding(
                             horizontal = if (isCompact) 16.dp else 32.dp,
                             vertical = if (isCompact) 8.dp else 12.dp
