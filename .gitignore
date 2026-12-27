@@ -16,6 +16,7 @@
 local.properties
 .env
 debug.keystore
+keystore.txt
 
 # Build outputs never go in the repo; CI attaches the debug APK as an artifact instead.
 *.apk

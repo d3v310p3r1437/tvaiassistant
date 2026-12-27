@@ -123,6 +123,43 @@ Actions-ийн APK-д Firebase орохын тулд `google-services.json`-г �
 - Репо нийтийн тул **app-debug-apk** artifact-ыг GitHub-д нэвтэрсэн хэн ч татаж чадна. Доторх Firebase
   танигч нууц биш, харин AI Logic-ийн App Check enforcement-ийг асаавал Gemini-г зөвхөн таны апп дуудна.
 
+### Actions-ийн APK-г тогтмол түлхүүрээр гарын үсэг зуруулах
+
+Secret байхгүй үед Actions build бүр шинэ debug түлхүүр үүсгэдэг. Тиймээс шинэ APK хуучин дээр суухгүй,
+хуучныг устгах бүрт App Check-ийн debug token солигдоно. `DEBUG_KEYSTORE_BASE64` secret нэмбэл бүх build
+нэг түлхүүрээр гарын үсэг зурна: шинэ APK хуучин дээр шууд сууж, debug token хэвээр үлдэнэ.
+
+Түлхүүрийг **та өөрөө** үүсгэж хадгална. Gradle-ийн debug тохиргоо нууц үг `android`, alias
+`androiddebugkey`-г хүлээдэг тул доорх тушаалыг яг ингэж ажиллуулна. Энэ түлхүүрийн хамгаалалт нь
+файл өөрөө, тиймээс файлыг хэнд ч бүү өг, репод бүү commit хий.
+
+1. Түлхүүр үүсгээд нэг мөрт base64 болгох (Java-тай компьютер эсвэл доорх Codespaces):
+
+   ```bash
+   keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
+     -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+   base64 -w0 debug.keystore > keystore.txt     # macOS дээр: base64 -i debug.keystore > keystore.txt
+   ```
+
+2. Репо → **Settings → Secrets and variables → Actions → New repository secret**. Name:
+   `DEBUG_KEYSTORE_BASE64`, Secret: `keystore.txt`-ийн бүх агуулга → **Add secret**.
+3. `debug.keystore`-ийн нөөц хуулбарыг өөрийн хувийн, найдвартай газарт хадгална (алдвал ТВ-ээс апп-ыг
+   дахин нэг удаа устгах хэрэгтэй болно). `keystore.txt`-г устгана.
+4. Шинэ build-ийн хураангуйд "stable debug key from DEBUG_KEYSTORE_BASE64, certificate SHA-256 ..." гэж гарна.
+   Энэ SHA-256-г хүсвэл Firebase-ийн Android апп-д нэмж болно.
+5. Шилжих үед ТВ дээрх хуучин апп-ыг **нэг удаа** устгаад шинэ APK-г суулгана. Үүнээс хойш устгах шаардлагагүй.
+
+**Зөвхөн утаснаас:** утсан дээр `keytool` байдаггүй тул компьютер хамгийн амар. Компьютергүй бол утасны хөтчөөр
+GitHub **Codespaces** (үүлэн дэх компьютер) ашиглаж болно: репо → **Code → Codespaces → Create codespace** →
+доод талын Terminal-д 1-р алхмын тушаалыг ажиллуулна (`keytool` олдохгүй бол `java -version`-оор Java
+байгаа эсэхийг шалга). Дараа нь `code keystore.txt`-ээр файлыг нээж бүгдийг хуулна, `debug.keystore`-ийг
+хувийн газартаа татаж авна (Explorer → баруун товч → Download), эцэст нь хоёр файлыг устгаж codespace-ийг
+**Delete** хийнэ. Хувийн бүртгэлд Codespaces-ийн сарын үнэгүй хэмжээ бий.
+
+- Secret буруу (base64 биш, нууц үг эсвэл alias таарахгүй) бол build тодорхой мэдэгдэлтэй зогсоно.
+  Secret-ийн агуулга log-д хэвлэгдэхгүй.
+- Энэ нь зөвхөн debug APK-д хамаарна. Google Play-д гаргах release түлхүүр тусдаа (`my-upload-key.jks`).
+
 ## Build хийх
 
 Шаардлага: JDK 21, Android SDK (compileSdk 36).
