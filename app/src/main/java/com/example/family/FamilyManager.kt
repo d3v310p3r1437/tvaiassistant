@@ -104,8 +104,8 @@ class FamilyManager(
         refresh()
     }
 
-    fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay): Reminder? =
-        reminderStore.add(text, hour, minute, day).also { refresh() }
+    fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay, channelId: String? = null): Reminder? =
+        reminderStore.add(text, hour, minute, day, channelId).also { refresh() }
 
     fun removeReminder(id: String) {
         reminderStore.remove(id)

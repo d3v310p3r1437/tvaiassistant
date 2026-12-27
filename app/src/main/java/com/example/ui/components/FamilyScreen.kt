@@ -251,11 +251,11 @@ private fun ItemRow(title: String, subtitle: String, action: String?, onAction: 
 }
 
 @Composable
-private fun Heading(text: String) =
+internal fun Heading(text: String) =
     Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
 
 @Composable
-private fun Hint(text: String) = Text(text, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+internal fun Hint(text: String) = Text(text, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {

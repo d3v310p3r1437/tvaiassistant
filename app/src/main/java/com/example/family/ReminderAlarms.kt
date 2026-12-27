@@ -52,9 +52,12 @@ object ReminderAlarms {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Сануулга", NotificationManager.IMPORTANCE_HIGH))
         }
+        // A show reminder opens that channel's TV app through the assistant when tapped.
+        val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        reminder.channelId?.let { target.setAction(Intent.ACTION_VIEW).setData(com.example.service.HomeScreenChannel.watchUri(it)) }
         val open = PendingIntent.getActivity(
-            context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE
+            context, reminder.id.hashCode(), target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)

@@ -37,6 +37,7 @@ import com.example.family.ProfileType
 import com.example.family.ReminderAlarms
 import com.example.family.ReminderDay
 import com.example.relay.FirebaseRelayBackend
+import com.example.tvguide.TvGuide
 import com.example.relay.RelayManager
 import com.example.relay.RelayUiState
 import com.example.data.live.LiveConversation
@@ -66,9 +67,19 @@ enum class TvNavTab(val title: String, val iconName: String) {
     PHONE("Утас холбох", "phone"),
     QUICK_ACTIONS("Тушаалууд", "bolt"),
     AMBIENT("Амрах горим", "palette"),
+    CHANNELS("ТВ суваг", "tv"),
     FAMILY("Гэр бүл", "family"),
     SETTINGS("Тохиргоо", "settings")
 }
+
+/** A reminder shown on screen; [channelId] offers to open that channel. */
+data class Banner(val text: String, val channelId: String? = null)
+
+data class TvGuideUiState(
+    val installedProviders: List<com.example.tvguide.TvProvider> = emptyList(),
+    val preferredProviderId: String? = null,
+    val favorites: Set<String> = emptySet()
+)
 
 /** Asking a parent for the PIN before [title]. */
 data class PinPrompt(val title: String, val error: String? = null)
@@ -87,8 +98,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     val familyUi: StateFlow<FamilyUiState> = family.ui
 
     private val familyActions = object : FamilyActions {
-        override fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay): String =
-            this@TvAssistantViewModel.addReminder(text, hour, minute, day)
+        override fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay, channelId: String?): String =
+            this@TvAssistantViewModel.addReminder(text, hour, minute, day, channelId)
 
         override suspend fun morningBrief(): String = buildMorningBrief()
 
@@ -205,6 +216,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         loadWeather("Улаанбаатар")
         applyProfileEffects()
         ReminderAlarms.scheduleNext(application, family.reminderStore.all())
+        syncHomeRow()
         viewModelScope.launch {
             // Starts after construction: viewModelScope runs this at once, before later properties exist.
             kotlinx.coroutines.delay(1_000L)
@@ -222,6 +234,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
         _currentTab.value = tab
         if (tab == TvNavTab.AMBIENT) loadAmbientExtras()
+        if (tab == TvNavTab.CHANNELS) refreshTvGuide()
     }
 
     // ---------------------------------------------------------------- family
@@ -231,9 +244,9 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     private var pinAction: (() -> Unit)? = null
     private var parentUnlockedUntil = 0L
 
-    private val _banner = MutableStateFlow<String?>(null)
+    private val _banner = MutableStateFlow<Banner?>(null)
     /** A reminder that came due while the screen is open. */
-    val banner: StateFlow<String?> = _banner.asStateFlow()
+    val banner: StateFlow<Banner?> = _banner.asStateFlow()
 
     private val _airQuality = MutableStateFlow<AirQuality?>(null)
     val airQuality: StateFlow<AirQuality?> = _airQuality.asStateFlow()
@@ -367,6 +380,65 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         _banner.value = null
     }
 
+    // ---------------------------------------------------------------- TV guide
+
+    private val _tvGuide = MutableStateFlow(TvGuideUiState())
+    val tvGuide: StateFlow<TvGuideUiState> = _tvGuide.asStateFlow()
+
+    fun refreshTvGuide() {
+        val guide = actionExecutor.guide
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val installed = TvGuide.installedProviders(actionExecutor.installedApps()).keys.toList()
+            _tvGuide.value = TvGuideUiState(
+                installedProviders = installed,
+                preferredProviderId = guide.preferredProviderId,
+                favorites = guide.favorites().map { it.id }.toSet()
+            )
+        }
+    }
+
+    fun setPreferredProvider(id: String?) {
+        actionExecutor.guide.preferredProviderId = id
+        refreshTvGuide()
+    }
+
+    fun toggleFavoriteChannel(channelId: String) {
+        val guide = actionExecutor.guide
+        guide.setFavorite(channelId, guide.favorites().none { it.id == channelId })
+        refreshTvGuide()
+        syncHomeRow()
+    }
+
+    /** Opens the TV app for a channel (from the TV guide tab, a reminder or the home-screen row). */
+    fun watchChannel(channelId: String) {
+        val channel = TvGuide.channelById(channelId) ?: return
+        _banner.value = null
+        viewModelScope.launch {
+            val outcome = actionExecutor.execute(
+                com.example.data.model.AssistantAction(AssistantActionType.CHANGE_CHANNEL, "Суваг", parameter = channel.name),
+                canStartActivities = isScreenVisible
+            )
+            val response = AiThinkingResponse(
+                rawPrompt = "${channel.name} үзэх",
+                finalAnswer = outcome.message,
+                actions = listOf(outcome.action),
+                outcomes = listOf(outcome),
+                modelUsed = AssistantEngine.OFFLINE_LABEL
+            )
+            _assistantState.value = AssistantUiState.Success(response)
+            syncHomeRow()
+        }
+    }
+
+    /** Keeps the home-screen row's channel cards in step with favourites (or the most watched). */
+    fun syncHomeRow() {
+        val app = getApplication<Application>()
+        val channels = actionExecutor.guide.homeRow()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.service.HomeScreenChannel.syncChannels(app, channels)
+        }
+    }
+
     fun notificationPermissionAsked() {
         _notificationPermissionWanted.value = false
     }
@@ -406,8 +478,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    private fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay): String {
-        val reminder = family.addReminder(text, hour, minute, day)
+    private fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay, channelId: String? = null): String {
+        val reminder = family.addReminder(text, hour, minute, day, channelId)
             ?: return if (day == ReminderDay.TODAY) "Өнөөдрийн %02d:%02d өнгөрсөн байна. Маргааш уу?".format(hour, minute)
             else "Сануулга нэмж чадсангүй: ${com.example.family.ReminderStore.MAX_ITEMS} сануулга дүүрсэн байна."
         ReminderAlarms.scheduleNext(getApplication(), family.reminderStore.all())
@@ -421,10 +493,12 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun clearHistory(): String {
+        actionExecutor.guide.clearHistory()
+        syncHomeRow()
         engine.clearHistory()
         _history.value = emptyList()
         family.clearFavorites()
-        return "Ярианы түүх болон дуртай жагсаалтыг устгалаа."
+        return "Ярианы түүх, дуртай жагсаалт, сувгийн үзсэн тоог устгалаа."
     }
 
     private fun familyTick() {
@@ -438,7 +512,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         if (due.isNotEmpty()) {
             for (reminder in due) {
                 if (isScreenVisible) {
-                    _banner.value = "Сануулга ${reminder.timeText}: ${reminder.text}"
+                    _banner.value = Banner("Сануулга ${reminder.timeText}: ${reminder.text}", reminder.channelId)
                     if (speaksAloud() && !family.policy().timeUp) ttsManager.speak("Сануулга: ${reminder.text}")
                 } else {
                     ReminderAlarms.notify(getApplication(), reminder)

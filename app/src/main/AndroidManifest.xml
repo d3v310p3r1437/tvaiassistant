@@ -25,6 +25,8 @@
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <queries>
+        <!-- Voo (Mobicom). Look TV and MOTV.mn are found by their launcher label. -->
+        <package android:name="com.mobicom.smarttv" />
         <package android:name="com.google.android.youtube.tv" />
         <!-- YouTube Kids, opened instead of YouTube in the child profile. -->
         <package android:name="com.google.android.youtube.tvkids" />
@@ -76,6 +78,13 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="tvassistant" android:host="listen" />
+            </intent-filter>
+            <!-- A favourite-channel card or a show reminder: tvassistant://watch?channel=mnb.
+                 Only channels from the built-in list are accepted; it opens a TV app, nothing more. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tvassistant" android:host="watch" />
             </intent-filter>
         </activity>
 

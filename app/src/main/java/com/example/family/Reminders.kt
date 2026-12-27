@@ -23,7 +23,16 @@ enum class ReminderDay(val word: String) {
 }
 
 /** A reminder set by voice. [atMillis] is the next time it is due. */
-data class Reminder(val id: String, val text: String, val hour: Int, val minute: Int, val daily: Boolean, val atMillis: Long) {
+data class Reminder(
+    val id: String,
+    val text: String,
+    val hour: Int,
+    val minute: Int,
+    val daily: Boolean,
+    val atMillis: Long,
+    /** A TV channel to offer to open when it is due (see [com.example.tvguide.TvGuide]). */
+    val channelId: String? = null
+) {
     val timeText: String get() = "%02d:%02d".format(hour, minute)
 }
 
@@ -51,7 +60,10 @@ class ReminderStore(
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                Reminder(o.getString("id"), o.getString("text"), o.getInt("h"), o.getInt("m"), o.getBoolean("daily"), o.getLong("at"))
+                Reminder(
+                    o.getString("id"), o.getString("text"), o.getInt("h"), o.getInt("m"), o.getBoolean("daily"), o.getLong("at"),
+                    o.optString("ch").ifEmpty { null }
+                )
             }.sortedBy { it.atMillis }
         } catch (e: Exception) {
             emptyList()
@@ -59,7 +71,7 @@ class ReminderStore(
     }
 
     /** Adds a reminder. Null when the list is full or the time already passed today. */
-    fun add(text: String, hour: Int, minute: Int, day: ReminderDay): Reminder? {
+    fun add(text: String, hour: Int, minute: Int, day: ReminderDay, channelId: String? = null): Reminder? {
         val items = all()
         if (items.size >= MAX_ITEMS) return null
         val now = clock()
@@ -68,7 +80,10 @@ class ReminderStore(
             ReminderDay.TOMORROW -> at(now, hour, minute, 1)
             ReminderDay.DAILY -> nextDaily(now, hour, minute)
         }
-        val r = Reminder(newId(), text.replace(Regex("\\s+"), " ").trim().take(MAX_TEXT), hour, minute, day == ReminderDay.DAILY, at)
+        val r = Reminder(
+            newId(), text.replace(Regex("\\s+"), " ").trim().take(MAX_TEXT), hour, minute, day == ReminderDay.DAILY, at,
+            channelId?.takeIf { it.isNotBlank() }
+        )
         save(items + r)
         return r
     }
@@ -117,7 +132,7 @@ class ReminderStore(
         items.forEach {
             arr.put(
                 JSONObject().put("id", it.id).put("text", it.text).put("h", it.hour).put("m", it.minute)
-                    .put("daily", it.daily).put("at", it.atMillis)
+                    .put("daily", it.daily).put("at", it.atMillis).put("ch", it.channelId ?: "")
             )
         }
         store.put(KEY, arr.toString())

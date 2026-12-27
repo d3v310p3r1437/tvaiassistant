@@ -63,6 +63,8 @@ object ContentPolicy {
         }
         return when (action.type) {
             AssistantActionType.OPEN_APP -> PolicyDecision.OnlyApps(ctx.allowedPackages + KIDS_YOUTUBE_PACKAGES)
+            // TV apps (Voo, Look TV, MOTV.mn) open for a child only if a parent allowed that app.
+            AssistantActionType.CHANGE_CHANNEL -> PolicyDecision.OnlyApps(ctx.allowedPackages)
             AssistantActionType.PLAY_YOUTUBE -> PolicyDecision.KidsYouTube
             else -> PolicyDecision.Allow
         }
