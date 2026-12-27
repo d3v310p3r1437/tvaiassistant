@@ -100,6 +100,13 @@ class MainActivity : ComponentActivity() {
             HomeScreenChannel.LISTEN_HOST -> pendingListen = true
             // A channel card on the home screen or a show reminder: open that channel's TV app.
             HomeScreenChannel.WATCH_HOST -> data.getQueryParameter("channel")?.let { pendingWatch = it }
+            // Debug builds only: tvassistant://open?tab=FAMILY&profile=CHILD&prompt=... lets the
+            // emulator job in CI open each screen for its screenshots.
+            "open" -> if (BuildConfig.DEBUG) viewModel.openForScreenshot(
+                tab = data.getQueryParameter("tab"),
+                profile = data.getQueryParameter("profile"),
+                prompt = data.getQueryParameter("prompt")
+            )
         }
     }
 

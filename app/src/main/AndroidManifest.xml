@@ -86,6 +86,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="tvassistant" android:host="watch" />
             </intent-filter>
+            <!-- Debug builds only (checked in code): tvassistant://open?tab=... for CI screenshots. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tvassistant" android:host="open" />
+            </intent-filter>
         </activity>
 
         <!-- Hands-free listening. Started only from the app's screen, never at boot. -->

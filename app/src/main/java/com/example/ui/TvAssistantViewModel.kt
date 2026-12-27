@@ -439,6 +439,13 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /** Debug builds only (see MainActivity): puts the app in a given state for CI screenshots. */
+    fun openForScreenshot(tab: String?, profile: String?, prompt: String?) {
+        profile?.let { name -> ProfileType.entries.firstOrNull { it.name == name }?.let { switchProfile(it) } }
+        tab?.let { name -> TvNavTab.entries.firstOrNull { it.name == name }?.let { setTab(it) } }
+        if (!prompt.isNullOrBlank()) submitVoicePrompt(prompt)
+    }
+
     fun notificationPermissionAsked() {
         _notificationPermissionWanted.value = false
     }
