@@ -3,6 +3,7 @@ package com.example.data.assistant
 import android.content.Context
 import com.example.data.api.BrainResult
 import com.example.data.api.ChatTurn
+import com.example.data.api.GeminiErrors
 import com.example.data.api.GeminiService
 import com.example.data.model.ActionOutcome
 import com.example.data.model.AiThinkingResponse
@@ -22,6 +23,8 @@ class AssistantEngine(
     /** True while the child profile is on: child-safe instructions, fast mode, no history kept. */
     private val isChild: () -> Boolean = { false },
     private val brain: Brain = { prompt, deep, history -> GeminiService.ask(context, prompt, deep, history, child = isChild()) },
+    /** False when the TV has no working internet: answer on the device at once instead of waiting. */
+    private val isOnline: () -> Boolean = { true },
     private val runAction: suspend (AssistantAction, Boolean) -> ActionOutcome
 ) {
 
@@ -35,7 +38,8 @@ class AssistantEngine(
         if (child) clearHistory()
         val pastTurns = synchronized(history) { history.toList() }
 
-        val response = when (val result = brain(prompt, deep, pastTurns)) {
+        val result = if (isOnline()) brain(prompt, deep, pastTurns) else BrainResult.Failed(GeminiErrors.NO_INTERNET)
+        val response = when (result) {
             is BrainResult.Reply -> handleReply(prompt, result, deep, canStartActivities)
             BrainResult.NotConfigured -> offline(
                 prompt,

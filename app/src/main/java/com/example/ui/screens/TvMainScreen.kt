@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -430,7 +429,7 @@ fun AssistantDashboard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(TvSurface)
                         .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                        .clickable { onOpenAmbient() }
+                        .tvFocusable(onClick = onOpenAmbient)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -475,7 +474,7 @@ fun AssistantDashboard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(TvSurface)
                         .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                        .clickable { onOpenAllActions() }
+                        .tvFocusable(onClick = onOpenAllActions)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -666,7 +665,7 @@ fun VoiceInteractionHud(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF1E293B))
                     .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                    .clickable { onToggleLanguage() }
+                    .tvFocusable(onClick = onToggleLanguage)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -715,7 +714,6 @@ fun VoiceInteractionHud(
                             if (isListening) Color.White else NeonCyan.copy(alpha = 0.5f),
                             CircleShape
                         )
-                        .clickable { onMicToggle() }
                         .tvFocusable(onClick = onMicToggle, shape = CircleShape),
                     contentAlignment = Alignment.Center
                 ) {

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,18 +15,13 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.DPadFocusBorder
 
 /**
  * Custom Compose Modifier tailored for Android TV D-Pad focus navigation.
- * Scales element up slightly when focused, applies glowing neon border, and handles DPAD_CENTER/Enter keys.
+ * Scales the element up slightly when focused and draws a bright border, so the remote's focus is always visible.
  */
 @Composable
 fun Modifier.tvFocusable(
@@ -45,37 +39,17 @@ fun Modifier.tvFocusable(
         label = "tvFocusScale"
     )
 
+    // One focus target and one click handler: clickable is focusable and already treats the
+    // remote's OK (DPAD_CENTER) and Enter as a click. An extra focusable/onKeyEvent made the
+    // D-pad stop twice on one button and could run onClick twice for one press.
     return this
         .scale(animatedScale)
         .shadow(
-            elevation = if (isFocused) 16.dp else 4.dp,
+            elevation = if (isFocused) 16.dp else 0.dp,
             shape = shape,
             ambientColor = if (isFocused) focusBorderColor else Color.Black,
             spotColor = if (isFocused) focusBorderColor else Color.Black
         )
-        .then(
-            if (isFocused) {
-                Modifier.border(borderWidth, focusBorderColor, shape)
-            } else {
-                Modifier
-            }
-        )
-        .focusable(interactionSource = interactionSource)
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick
-        )
-        .onKeyEvent { event ->
-            if (event.type == KeyEventType.KeyUp && (
-                event.key == Key.DirectionCenter ||
-                event.key == Key.Enter ||
-                event.key == Key.NumPadEnter
-            )) {
-                onClick()
-                true
-            } else {
-                false
-            }
-        }
+        .then(if (isFocused) Modifier.border(borderWidth, focusBorderColor, shape) else Modifier)
+        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
 }

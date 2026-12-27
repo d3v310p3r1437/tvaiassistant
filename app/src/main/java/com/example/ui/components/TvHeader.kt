@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,7 +185,7 @@ fun TvHeader(
                             .clip(RoundedCornerShape(18.dp))
                             .background(TvSurfaceVariant)
                             .border(1.dp, Color(0xFF334155), RoundedCornerShape(18.dp))
-                            .clickable { onTabSelected(TvNavTab.WEATHER) }
+                            .tvFocusable(onClick = { onTabSelected(TvNavTab.WEATHER) }, shape = RoundedCornerShape(18.dp))
                             .padding(horizontal = if (isCompact) 8.dp else 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -256,7 +255,6 @@ fun TvHeader(
                                 Brush.linearGradient(listOf(ElectricViolet, ElectricIndigo))
                             }
                         )
-                        .clickable { onMicClick() }
                         .tvFocusable(
                             onClick = onMicClick,
                             shape = CircleShape,
@@ -283,7 +281,6 @@ fun TvHeader(
                             if (currentTab == TvNavTab.SETTINGS) NeonCyan else Color(0xFF334155),
                             CircleShape
                         )
-                        .clickable { onTabSelected(TvNavTab.SETTINGS) }
                         .tvFocusable(
                             onClick = { onTabSelected(TvNavTab.SETTINGS) },
                             shape = CircleShape,
@@ -351,7 +348,6 @@ fun TvNavTabPill(
             .clip(RoundedCornerShape(24.dp))
             .background(bg)
             .border(1.5.dp, borderCol, RoundedCornerShape(24.dp))
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(24.dp),

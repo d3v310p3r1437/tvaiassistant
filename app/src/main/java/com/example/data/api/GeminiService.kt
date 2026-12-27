@@ -47,6 +47,8 @@ sealed interface BrainResult {
  */
 object GeminiService {
     private const val TAG = "GeminiService"
+    private const val FAST_TIMEOUT_MS = 30_000L
+    private const val DEEP_TIMEOUT_MS = 90_000L
 
     /** Model used to turn recorded speech into text when the TV has no Mongolian recognizer. */
     const val MODEL_TRANSCRIBE = ModelRouter.MODEL_FAST
@@ -194,7 +196,9 @@ object GeminiService {
                 content(if (turn.fromUser) "user" else "model") { text(turn.text) }
             } + content("user") { text(prompt) }
 
-            val response = model(modelName, child).generateContent(contents)
+            val response = kotlinx.coroutines.withTimeoutOrNull(if (deep) DEEP_TIMEOUT_MS else FAST_TIMEOUT_MS) {
+                model(modelName, child).generateContent(contents)
+            } ?: return BrainResult.Failed(GeminiErrors.TIMEOUT)
             val calls = response.functionCalls.map { ToolCall(it.name, flattenArgs(it.args)) }
             BrainResult.Reply(
                 text = response.text?.trim().orEmpty(),
@@ -206,7 +210,7 @@ object GeminiService {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Gemini request failed", e)
-            BrainResult.Failed("Gemini-тэй холбогдож чадсангүй. Интернэт болон Firebase тохиргоогоо шалгана уу.")
+            BrainResult.Failed(GeminiErrors.describe(e))
         }
     }
 

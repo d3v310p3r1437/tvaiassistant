@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,7 +125,7 @@ fun QuickActionChips(
                             if (isSelected) NeonCyan else Color(0xFF1E293B),
                             RoundedCornerShape(20.dp)
                         )
-                        .clickable { selectedCategory = cat }
+                        .tvFocusable(onClick = { selectedCategory = cat }, shape = RoundedCornerShape(20.dp))
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -297,7 +296,6 @@ fun QuickPromptGridTile(
                 color = if (command.isHighThinking) ThinkingGold.copy(alpha = 0.45f) else Color(0xFF1E293B),
                 shape = RoundedCornerShape(14.dp)
             )
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(14.dp),
@@ -377,7 +375,6 @@ fun CompactPromptChip(
                 )
             )
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(16.dp),
@@ -448,7 +445,6 @@ fun QuickActionCard(
             .clip(RoundedCornerShape(18.dp))
             .background(TvSurface)
             .border(1.5.dp, borderColor, RoundedCornerShape(18.dp))
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(18.dp),
