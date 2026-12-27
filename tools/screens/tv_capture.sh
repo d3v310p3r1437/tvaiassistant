@@ -46,6 +46,11 @@ open_screen 13-child-family-pin "tab=FAMILY"
 open_screen 14-elder-assistant "tab=ASSISTANT&profile=ELDER"
 open_screen 15-adult-back "tab=ASSISTANT&profile=ADULT" 2
 
+# The TV's own home screen: the Цуурай banner among the apps and its row of cards.
+adb shell input keyevent KEYCODE_HOME
+sleep 6
+adb exec-out screencap -p > "$OUT/16-tv-home.png"
+
 adb logcat -d > "$OUT/logcat.txt" || true
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then
   grep -A 30 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -60
