@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">TV AI Assistant</string>
+    <string name="app_name">Цуурай</string>
     <string name="listening_prompt">Би таныг сонсож байна...</string>
     <string name="thinking_prompt">Gemini эргэцүүлэн бодож байна...</string>
     <string name="speak_hint">Пультны OK/Mic товчийг дарж ярина уу</string>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,21 +54,35 @@ fun TvGuideScreen(
         }
 
         Heading("Сувгууд")
-        Hint("Од тэмдэгтэй сувгууд ТВ-ийн нүүр дэлгэцийн \"ТВ туслах\" мөрөнд гарна (${TvGuideStoreLimits.MAX} хүртэл).")
-        TvGuide.CHANNELS.forEach { channel ->
-            val favorite = channel.id in state.favorites
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(TvSurface)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(channel.name, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Chip(if (favorite) "★ Дуртай" else "☆ Дуртай", selected = favorite, onClick = { onToggleFavorite(channel.id) })
-                Chip("Үзэх", selected = false, onClick = { onWatch(channel.id) })
+        Hint("☆ дарж дуртай сувгаа тэмдэглэнэ. Тэдгээр нь ТВ-ийн нүүр дэлгэцийн \"Цуурай\" мөрөнд гарна (${TvGuideStoreLimits.MAX} хүртэл).")
+        // A grid of channel cards: four to a row on a 1080p TV, so the whole list fits on about one screen.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TvGuide.CHANNELS.forEach { channel ->
+                val favorite = channel.id in state.favorites
+                Column(
+                    modifier = Modifier
+                        .width(205.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TvSurface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            channel.name,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (favorite) Text("★", color = com.example.ui.theme.AmberGold, fontWeight = FontWeight.Bold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Үзэх", selected = false, onClick = { onWatch(channel.id) })
+                        Chip(if (favorite) "★" else "☆", selected = favorite, onClick = { onToggleFavorite(channel.id) })
+                    }
+                }
             }
         }
 

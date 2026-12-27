@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only to set reminder alarms again after a restart; the app does not open itself at boot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Lets the app add its "ТВ туслах" row to the Android TV home screen. -->
+    <!-- Lets the app add its "Цуурай" row to the Android TV home screen. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <queries>
@@ -57,7 +57,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:banner="@drawable/tv_assistant_icon"
+        android:banner="@drawable/tv_banner"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
         
@@ -85,6 +85,12 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="tvassistant" android:host="watch" />
+            </intent-filter>
+            <!-- Debug builds only (checked in code): tvassistant://open?tab=... for CI screenshots. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tvassistant" android:host="open" />
             </intent-filter>
         </activity>
 

@@ -79,18 +79,22 @@ fun SettingsScreen(
         InfoRow(
             title = "AI холболт",
             body = if (isAiConfigured) {
-                "Firebase AI Logic холбогдсон. Шуурхай: ${ModelRouter.MODEL_FAST}, гүнзгий: ${ModelRouter.MODEL_DEEP}."
+                "Gemini холбогдсон. Энгийн асуултад шуурхай, \"тайлбарла\" гэх мэт асуултад гүнзгий бодож хариулна."
             } else {
-                "Firebase тохируулаагүй (google-services.json алга). Gemini ажиллахгүй, зөвхөн дууны тушаал ажиллана. README-г үзнэ үү."
+                "Firebase тохируулаагүй тул Gemini ажиллахгүй. Одоогоор дуу, апп нээх, унтах цаг зэрэг энгийн тушаал л ажиллана."
             },
             ok = isAiConfigured
         )
 
         ToggleRow(
-            title = "Шууд яриа (Gemini Live)",
-            body = "Микрофоныг дарахад ${LiveConversation.MODEL_LIVE}-тэй тасралтгүй ярилцана, туслах монголоор дуугаар хариулна. " +
-                "30 секунд чимээгүй бол өөрөө зогсоно. Интернэтгүй үед нэг удаагийн тушаалаар ажиллана.",
-            checked = liveMode,
+            title = "Шууд яриа",
+            body = if (isAiConfigured) {
+                "Микрофоныг дарахад Цуурайтай тасралтгүй ярилцана, монголоор дуугаар хариулна. " +
+                    "30 секунд чимээгүй бол өөрөө зогсоно."
+            } else {
+                "Firebase тохируулсны дараа ажиллана. Одоо микрофон нэг удаад нэг тушаал сонсоно."
+            },
+            checked = liveMode && isAiConfigured,
             onToggle = onToggleLiveMode
         )
 
@@ -211,9 +215,10 @@ private fun ToggleRow(title: String, body: String, checked: Boolean, onToggle: (
     RowShell(onClick = onToggle) {
         RowText(title, body, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(16.dp))
+        // The row is the one focus stop; the switch only shows the state.
         Switch(
             checked = checked,
-            onCheckedChange = { onToggle() },
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedTrackColor = NeonCyan)
         )
     }

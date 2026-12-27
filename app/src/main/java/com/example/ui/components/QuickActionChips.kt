@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +71,7 @@ fun QuickActionChips(
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by remember { mutableStateOf("Бүгд") }
-    val categories = listOf("Бүгд", "Медиа", "Цаг агаар", "ТВ удирдлага", "AI Бодолт")
+    val categories = listOf("Бүгд", "Медиа", "Цаг агаар", "ТВ удирдлага", "Бодож хариулах")
 
     val filteredCommands = remember(selectedCategory, commands) {
         if (selectedCategory == "Бүгд") commands
@@ -82,7 +81,7 @@ fun QuickActionChips(
                     "Медиа" -> cmd.iconName in listOf("music", "movie")
                     "Цаг агаар" -> cmd.iconName == "cloud"
                     "ТВ удирдлага" -> cmd.iconName in listOf("tv", "volume_up", "volume_off", "bedtime")
-                    "AI Бодолт" -> cmd.isHighThinking || cmd.iconName == "psychology"
+                    "Бодож хариулах" -> cmd.isHighThinking || cmd.iconName == "psychology"
                     else -> true
                 }
             }
@@ -95,13 +94,13 @@ fun QuickActionChips(
             .testTag("quick_actions_full_screen")
     ) {
         Text(
-            text = "Шуурхай Дуут Тушаалуудын Каталог",
+            text = "Бэлэн тушаалууд",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White
         )
         Text(
-            text = "Алсын удирдлагаар шууд сонгох эсвэл микрофондоо хэлж биелүүлэх боломжтой бэлэн тушаалууд",
+            text = "Пультаар сонгоод OK дарна уу, эсвэл микрофонд хэлнэ үү.",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF94A3B8),
             modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
@@ -126,7 +125,7 @@ fun QuickActionChips(
                             if (isSelected) NeonCyan else Color(0xFF1E293B),
                             RoundedCornerShape(20.dp)
                         )
-                        .clickable { selectedCategory = cat }
+                        .tvFocusable(onClick = { selectedCategory = cat }, shape = RoundedCornerShape(20.dp))
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -276,7 +275,7 @@ fun QuickPromptGridTile(
         "4" -> "Чимээгүй"
         "5" -> "Унтах цаг"
         "6" -> "YouTube"
-        "7" -> "AI Бодолт"
+        "7" -> "Бодож хариулах"
         "8" -> "Кино санал"
         else -> command.title
     }
@@ -297,7 +296,6 @@ fun QuickPromptGridTile(
                 color = if (command.isHighThinking) ThinkingGold.copy(alpha = 0.45f) else Color(0xFF1E293B),
                 shape = RoundedCornerShape(14.dp)
             )
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(14.dp),
@@ -337,7 +335,7 @@ fun QuickPromptGridTile(
         Spacer(modifier = Modifier.height(2.dp))
 
         Text(
-            text = command.category,
+            text = categoryLabel(command.category),
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = if (command.isHighThinking) ThinkingGold else Color(0xFF64748B),
             maxLines = 1,
@@ -377,7 +375,6 @@ fun CompactPromptChip(
                 )
             )
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(16.dp),
@@ -448,7 +445,6 @@ fun QuickActionCard(
             .clip(RoundedCornerShape(18.dp))
             .background(TvSurface)
             .border(1.5.dp, borderColor, RoundedCornerShape(18.dp))
-            .clickable { onClick() }
             .tvFocusable(
                 onClick = onClick,
                 shape = RoundedCornerShape(18.dp),
@@ -492,7 +488,7 @@ fun QuickActionCard(
                 }
             } else {
                 Text(
-                    text = command.category,
+                    text = categoryLabel(command.category),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF94A3B8)
                 )
@@ -521,4 +517,15 @@ fun QuickActionCard(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+/** Category names on screen are Mongolian; the stored keys stay as they are. */
+internal fun categoryLabel(category: String): String = when (category) {
+    "YouTube" -> "YouTube"
+    "Weather" -> "Цаг агаар"
+    "Volume" -> "Дуу"
+    "Timer" -> "Унтах цаг"
+    "App" -> "Апп"
+    "Reasoning" -> "Бодож хариулах"
+    else -> category
 }

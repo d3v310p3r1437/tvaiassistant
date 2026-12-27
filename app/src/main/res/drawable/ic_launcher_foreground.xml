@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/tv_assistant_icon"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="23.00" android:translateY="23.00" android:scaleX="0.6200" android:scaleY="0.6200">
+        <path android:pathData="M18,50 H28.57 V18 H39.14 V82 H49.71 V30 H60.29 V70 H70.86 V42 H81.43 V50 H92" android:fillColor="#00000000"  android:strokeWidth="5.5" android:strokeLineJoin="round" android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="16" android:startY="0" android:endX="92" android:endY="0">
+                    <item android:offset="0" android:color="#FF00E5FF"/>
+                    <item android:offset="0.5" android:color="#F27C4DFF"/>
+                    <item android:offset="1" android:color="#8C7C4DFF"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M8,44.34 L13.66,50 L8,55.66 L2.34,50 Z" android:fillColor="#FFB300"/>
+    </group>
+</vector>

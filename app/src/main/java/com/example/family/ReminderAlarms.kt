@@ -60,7 +60,7 @@ object ReminderAlarms {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(com.example.R.drawable.ic_stat_tsuurai)
             .setContentTitle("Сануулга ${reminder.timeText}")
             .setContentText(reminder.text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

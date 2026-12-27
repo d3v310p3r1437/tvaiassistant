@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -207,12 +207,14 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                     }
                 }
 
-                // Dynamic Main Body
+                // Dynamic Main Body. Clipped, so content scrolled up never draws over the tabs
+                // (the mic button's glow used to cover the selected tab).
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .padding(
-                            horizontal = if (isCompact) 16.dp else 24.dp,
+                            horizontal = if (isCompact) 16.dp else 32.dp,
                             vertical = if (isCompact) 8.dp else 12.dp
                         )
                 ) {
@@ -430,7 +432,7 @@ fun AssistantDashboard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(TvSurface)
                         .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                        .clickable { onOpenAmbient() }
+                        .tvFocusable(onClick = onOpenAmbient)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -459,7 +461,7 @@ fun AssistantDashboard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Урлаг & Байгаль",
+                            text = "Цаг, цаг агаар, зураг",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF94A3B8),
                             maxLines = 1,
@@ -475,7 +477,7 @@ fun AssistantDashboard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(TvSurface)
                         .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                        .clickable { onOpenAllActions() }
+                        .tvFocusable(onClick = onOpenAllActions)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -504,7 +506,7 @@ fun AssistantDashboard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Каталог харах",
+                            text = "Бүх бэлэн тушаал",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF94A3B8),
                             maxLines = 1,
@@ -666,12 +668,12 @@ fun VoiceInteractionHud(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF1E293B))
                     .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
-                    .clickable { onToggleLanguage() }
+                    .tvFocusable(onClick = onToggleLanguage)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (speechLanguage.startsWith("mn")) "🇲🇳 Монгол" else "🇺🇸 English",
+                    text = if (speechLanguage.startsWith("mn")) "Хэл: Монгол" else "Хэл: English",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = NeonCyan
@@ -715,7 +717,6 @@ fun VoiceInteractionHud(
                             if (isListening) Color.White else NeonCyan.copy(alpha = 0.5f),
                             CircleShape
                         )
-                        .clickable { onMicToggle() }
                         .tvFocusable(onClick = onMicToggle, shape = CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -732,7 +733,7 @@ fun VoiceInteractionHud(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isListening) "Дуут тушаалаа өгнө үү" else "Пультны OK товч эсвэл Mic дарна уу",
+                    text = if (isListening) "Дуут тушаалаа өгнө үү" else "Микрофоны товчийг дараад ярина уу",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -801,7 +802,7 @@ fun VoiceInteractionHud(
                 onValueChange = onQueryChange,
                 placeholder = {
                     Text(
-                        text = "Эсвэл энд бичиж асууна уу...",
+                        text = "Эсвэл бичиж асуух (OK дарж гар нээнэ)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF64748B)
                     )
@@ -816,7 +817,15 @@ fun VoiceInteractionHud(
                     focusedContainerColor = Color(0xFF070B12),
                     unfocusedContainerColor = Color(0xFF070B12)
                 ),
-                singleLine = true
+                singleLine = true,
+                // On a TV the keyboard opens when OK is pressed, not when the remote passes over the field.
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    showKeyboardOnFocus = false,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Send
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onSend = { if (manualQueryText.isNotBlank()) onSubmitQuery(manualQueryText) }
+                )
             )
 
             IconButton(

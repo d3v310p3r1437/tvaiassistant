@@ -18,10 +18,11 @@ val LiveGreen = Color(0xFF00E676)
 val DangerRed = Color(0xFFFF5252)
 
 val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
+val TextSecondary = Color(0xFFA8B4C6)
 val TextTertiary = Color(0xFF64748B)
 
-val DPadFocusBorder = Color(0xFF00E5FF)
+// White focus ring: cyan means "selected", white means "where the remote is".
+val DPadFocusBorder = Color(0xFFFFFFFF)
 val DPadFocusGlow = Color(0x6600E5FF)
 
 // Glassmorphism & Glow Accents

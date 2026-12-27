@@ -62,12 +62,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class TvNavTab(val title: String, val iconName: String) {
-    ASSISTANT("AI Туслах", "mic"),
+    ASSISTANT("Туслах", "mic"),
     WEATHER("Цаг агаар", "cloud"),
-    PHONE("Утас холбох", "phone"),
+    PHONE("Утас", "phone"),
     QUICK_ACTIONS("Тушаалууд", "bolt"),
-    AMBIENT("Амрах горим", "palette"),
-    CHANNELS("ТВ суваг", "tv"),
+    AMBIENT("Амрах", "palette"),
+    CHANNELS("Суваг", "tv"),
     FAMILY("Гэр бүл", "family"),
     SETTINGS("Тохиргоо", "settings")
 }
@@ -110,7 +110,11 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     val ttsManager = TextToSpeechManager(application, viewModelScope)
     val speechManager = SpeechManager(application, viewModelScope) { ttsManager.isSpeaking.value }
 
-    private val engine = AssistantEngine(application, isChild = { family.profile == ProfileType.CHILD }) { action, canStart ->
+    private val engine = AssistantEngine(
+        application,
+        isChild = { family.profile == ProfileType.CHILD },
+        isOnline = { hasInternet() }
+    ) { action, canStart ->
         actionExecutor.execute(action, canStart)
     }
 
@@ -439,6 +443,13 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /** Debug builds only (see MainActivity): puts the app in a given state for CI screenshots. */
+    fun openForScreenshot(tab: String?, profile: String?, prompt: String?) {
+        profile?.let { name -> ProfileType.entries.firstOrNull { it.name == name }?.let { switchProfile(it) } }
+        tab?.let { name -> TvNavTab.entries.firstOrNull { it.name == name }?.let { setTab(it) } }
+        if (!prompt.isNullOrBlank()) submitVoicePrompt(prompt)
+    }
+
     fun notificationPermissionAsked() {
         _notificationPermissionWanted.value = false
     }
@@ -574,10 +585,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
                         .setAction(TvVoiceAssistantService.ACTION_STOP_BACKGROUND_LISTENING)
                 )
             } else {
-                val hasMic = ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                if (!hasMic) {
-                    _assistantState.value = AssistantUiState.Error("Арын горимд микрофоны зөвшөөрөл хэрэгтэй.")
+                if (!hasMicPermission()) {
+                    _assistantState.value = AssistantUiState.Error("Арын горимд микрофоны зөвшөөрөл хэрэгтэй. $MIC_SETTINGS_HINT")
                     return
                 }
                 speechManager.stopListening()
@@ -610,9 +619,34 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     fun willUseLive(): Boolean =
         _liveMode.value && isAiConfigured && family.profile != ProfileType.CHILD && hasInternet()
 
+    private val _micPermissionRequest = MutableStateFlow(false)
+    /** True when the microphone button was pressed without the permission; the activity asks for it. */
+    val micPermissionRequest: StateFlow<Boolean> = _micPermissionRequest.asStateFlow()
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(getApplication(), android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** The activity's answer to [micPermissionRequest]. */
+    fun onMicPermissionResult(granted: Boolean, canAskAgain: Boolean) {
+        _micPermissionRequest.value = false
+        if (granted) {
+            startListening()
+            return
+        }
+        _assistantState.value = AssistantUiState.Error(
+            if (canAskAgain) "Микрофоны зөвшөөрөлгүй бол сонсож чадахгүй. Микрофоны товчийг дахин дараад \"Зөвшөөрөх\"-ийг сонгоно уу."
+            else MIC_SETTINGS_HINT
+        )
+    }
+
     fun startListening() {
         // Stop talking first so the microphone does not pick up the TV's own voice.
         ttsManager.stop()
+        if (!hasMicPermission()) {
+            _micPermissionRequest.value = true
+            return
+        }
         if (isBackgroundServiceRunning.value) {
             _assistantState.value = AssistantUiState.Error("Арын горим сонсож байна. Шууд хэлээрэй, эсвэл тохиргооноос унтраана уу.")
             return
@@ -676,7 +710,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     /** Plays a short Mongolian sample so the user can hear the chosen voice and pace. */
     fun previewVoice() {
         ttsManager.stop()
-        ttsManager.speak("Сайн байна уу. Би таны ТВ-ийн туслах. Энэ миний хоолой.")
+        ttsManager.speak("Сайн байна уу. Би Цуурай, таны ТВ-ийн туслах. Энэ миний хоолой.")
     }
 
     private fun updateVoice(settings: VoiceSettings) {
@@ -894,6 +928,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val TAG = "TvViewModel"
+        const val MIC_SETTINGS_HINT =
+            "Микрофоны зөвшөөрөл хаалттай байна. ТВ-ийн Тохиргоо → Апп → Цуурай → Зөвшөөрөл хэсгээс микрофоныг асаана уу."
         /** Tabs the child profile opens only with the parent PIN. */
         val PARENT_TABS = setOf(TvNavTab.SETTINGS, TvNavTab.PHONE, TvNavTab.FAMILY)
         private const val PARENT_UNLOCK_MS = 5 * 60_000L

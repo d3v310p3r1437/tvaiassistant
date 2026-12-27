@@ -40,24 +40,23 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MyApplicationTheme {
-                // Request Audio Recording permission if needed
+                // The microphone permission is asked when the microphone is first needed (the mic
+                // button, the remote's voice key or the home-screen "Ярих" card), not at start-up.
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { isGranted ->
-                    if (isGranted && pendingListen) {
-                        pendingListen = false
-                        viewModel.startListening()
-                    }
-                }
-
-                LaunchedEffect(Unit) {
-                    val status = ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.RECORD_AUDIO
+                    pendingListen = false
+                    viewModel.onMicPermissionResult(
+                        granted = isGranted,
+                        canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
                     )
-                    if (status != PackageManager.PERMISSION_GRANTED) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    } else if (pendingListen) {
+                }
+                val micRequest by viewModel.micPermissionRequest.collectAsState()
+                LaunchedEffect(micRequest) {
+                    if (micRequest) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                LaunchedEffect(Unit) {
+                    if (pendingListen) {
                         pendingListen = false
                         viewModel.startListening()
                     }
@@ -100,6 +99,13 @@ class MainActivity : ComponentActivity() {
             HomeScreenChannel.LISTEN_HOST -> pendingListen = true
             // A channel card on the home screen or a show reminder: open that channel's TV app.
             HomeScreenChannel.WATCH_HOST -> data.getQueryParameter("channel")?.let { pendingWatch = it }
+            // Debug builds only: tvassistant://open?tab=FAMILY&profile=CHILD&prompt=... lets the
+            // emulator job in CI open each screen for its screenshots.
+            "open" -> if (BuildConfig.DEBUG) viewModel.openForScreenshot(
+                tab = data.getQueryParameter("tab"),
+                profile = data.getQueryParameter("profile"),
+                prompt = data.getQueryParameter("prompt")
+            )
         }
     }
 
@@ -109,9 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleListenIntent(intent)
-        if (pendingListen && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        if (pendingListen) {
             pendingListen = false
             viewModel.startListening()
         }
