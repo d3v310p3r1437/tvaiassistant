@@ -185,8 +185,13 @@ class CompanionServer(
             port = listeningPort
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) = Log.i(TAG, "NSD registered: ${info.serviceName}")
-            override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) = Log.w(TAG, "NSD failed: $errorCode")
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                Log.i(TAG, "NSD registered: ${info.serviceName}")
+            }
+
+            override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                Log.w(TAG, "NSD failed: $errorCode")
+            }
             override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) = Unit
         }
