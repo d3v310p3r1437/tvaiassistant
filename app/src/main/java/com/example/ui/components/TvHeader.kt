@@ -343,12 +343,14 @@ fun TvNavTabPill(
     val bg = if (isSelected) NeonCyan else TvSurface
     val borderCol = if (isSelected) NeonCyan else Color(0xFF2A3A52)
 
+    // Focus first, then the pill's own fill inside it: with the fill outside the focus layer the
+    // selected tab was left blank on the emulator once the remote moved away from it.
     Row(
         modifier = Modifier
+            .tvFocusable(onClick = onClick, shape = RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
             .background(bg)
             .border(1.5.dp, borderCol, RoundedCornerShape(24.dp))
-            .tvFocusable(onClick = onClick, shape = RoundedCornerShape(24.dp))
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
