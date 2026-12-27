@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -43,13 +42,9 @@ fun Modifier.tvFocusable(
     // remote's OK (DPAD_CENTER) and Enter as a click. An extra focusable/onKeyEvent made the
     // D-pad stop twice on one button and could run onClick twice for one press.
     return this
+        // Scale and a white ring only: a coloured shadow that switched on and off with focus left
+        // the selected tab blank on the emulator once focus moved away.
         .scale(animatedScale)
-        .shadow(
-            elevation = if (isFocused) 16.dp else 0.dp,
-            shape = shape,
-            ambientColor = if (isFocused) focusBorderColor else Color.Black,
-            spotColor = if (isFocused) focusBorderColor else Color.Black
-        )
         .then(if (isFocused) Modifier.border(borderWidth, focusBorderColor, shape) else Modifier)
         .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
 }
