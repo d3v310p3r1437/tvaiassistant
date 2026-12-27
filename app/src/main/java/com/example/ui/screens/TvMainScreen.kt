@@ -72,6 +72,7 @@ import com.example.ui.TvNavTab
 import com.example.ui.components.AiThinkingCard
 import com.example.ui.components.AmbientArtScreen
 import com.example.ui.components.AudioWaveformVisualizer
+import com.example.ui.components.PhoneCompanionScreen
 import com.example.ui.components.QuickActionChips
 import com.example.ui.components.QuickPromptCarousel
 import com.example.ui.components.SettingsScreen
@@ -212,6 +213,14 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 onOpenAmbient = { viewModel.setTab(TvNavTab.AMBIENT) },
                                 onOpenAllActions = { viewModel.setTab(TvNavTab.QUICK_ACTIONS) },
                                 isCompact = isCompact
+                            )
+                        }
+
+                        TvNavTab.PHONE -> {
+                            PhoneCompanionScreen(
+                                state = viewModel.companionUi.collectAsState().value,
+                                onNewCode = { viewModel.newPairingCode() },
+                                onRemoveDevice = { viewModel.removePhone(it) }
                             )
                         }
 

@@ -114,6 +114,8 @@ dependencies {
   debugImplementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.tvprovider)
+  implementation(libs.nanohttpd)
+  implementation(libs.zxing.core)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)

@@ -96,11 +96,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         TvAssistantApp.isUiVisible = true
         viewModel.isScreenVisible = true
+        // Phones can reach the TV only while the assistant is on screen.
+        viewModel.startCompanion()
     }
 
     override fun onStop() {
         TvAssistantApp.isUiVisible = false
         viewModel.isScreenVisible = false
+        viewModel.stopCompanion()
         // The live conversation streams the microphone; it never keeps running behind other apps.
         if (viewModel.live.isActive) viewModel.stopListening()
         super.onStop()

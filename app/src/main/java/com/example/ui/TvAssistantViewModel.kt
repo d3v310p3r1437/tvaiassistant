@@ -11,6 +11,14 @@ import com.example.data.api.WeatherResult
 import com.example.data.api.WeatherService
 import com.example.data.assistant.AssistantEngine
 import com.example.data.assistant.ModelRouter
+import com.example.companion.CommandResult
+import com.example.companion.CompanionCommand
+import com.example.companion.CompanionManager
+import com.example.companion.CompanionProtocol
+import com.example.companion.CompanionUiState
+import com.example.companion.PairedDevice
+import com.example.companion.RemoteKey
+import com.example.companion.YouTubeTarget
 import com.example.data.live.LiveConversation
 import com.example.data.live.LiveState
 import com.example.data.live.LiveTurn
@@ -30,10 +38,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class TvNavTab(val title: String, val iconName: String) {
     ASSISTANT("AI Туслах", "mic"),
     WEATHER("Цаг агаар", "cloud"),
+    PHONE("Утас холбох", "phone"),
     QUICK_ACTIONS("Тушаалууд", "bolt"),
     AMBIENT("Амрах горим", "palette"),
     SETTINGS("Тохиргоо", "settings")
@@ -265,6 +275,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         applySideEffects(response)
         _assistantState.value = AssistantUiState.Success(response)
         _history.value = (listOf(response) + _history.value).take(16)
+        if (turn.userText.isNotBlank()) companion.publish(true, turn.userText)
+        companion.publish(false, response.finalAnswer)
     }
 
     private fun hasInternet(): Boolean {
@@ -327,25 +339,100 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     fun submitVoicePrompt(prompt: String) {
         if (prompt.isBlank()) return
+        viewModelScope.launch { processPrompt(prompt) }
+    }
+
+    /** Runs one command end to end and returns the answer (null when it failed). */
+    private suspend fun processPrompt(prompt: String): AiThinkingResponse? {
         val deep = ModelRouter.needsDeepThinking(prompt, _forceHighThinking.value)
         _assistantState.value = AssistantUiState.Thinking(
             prompt = prompt,
             model = if (isAiConfigured) ModelRouter.modelFor(deep) else AssistantEngine.OFFLINE_LABEL,
             isHighThinking = deep
         )
+        companion.publish(fromUser = true, text = prompt)
+        return try {
+            val response = engine.process(prompt, _forceHighThinking.value, canStartActivities = isScreenVisible)
+            applySideEffects(response)
+            _assistantState.value = AssistantUiState.Success(response)
+            if (_isTtsEnabled.value) ttsManager.speak(response.finalAnswer)
+            _history.value = (listOf(response) + _history.value).take(16)
+            companion.publish(fromUser = false, text = response.finalAnswer)
+            response
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "Assistant request failed", e)
+            _assistantState.value = AssistantUiState.Error("Алдаа гарлаа. Дахин оролдоно уу.")
+            null
+        }
+    }
 
-        viewModelScope.launch {
-            try {
-                val response = engine.process(prompt, _forceHighThinking.value, canStartActivities = isScreenVisible)
-                applySideEffects(response)
-                _assistantState.value = AssistantUiState.Success(response)
-                if (_isTtsEnabled.value) ttsManager.speak(response.finalAnswer)
-                _history.value = (listOf(response) + _history.value).take(16)
-            } catch (e: Exception) {
-                android.util.Log.e(TAG, "Assistant request failed", e)
-                _assistantState.value = AssistantUiState.Error("Алдаа гарлаа. Дахин оролдоно уу.")
+    // ---------------------------------------------------------------- phone companion
+
+    /** Phones paired over the local network; see [CompanionManager]. */
+    val companion = CompanionManager(application) { device, command -> handlePhoneCommand(device, command) }
+    val companionUi: StateFlow<CompanionUiState> = companion.ui
+
+    fun startCompanion() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { companion.start() }
+    }
+
+    fun stopCompanion() = companion.stop()
+
+    fun newPairingCode() = companion.newCode()
+
+    fun removePhone(id: String) = companion.removeDevice(id)
+
+    private suspend fun handlePhoneCommand(device: PairedDevice, command: CompanionCommand): CommandResult =
+        withContext(kotlinx.coroutines.Dispatchers.Main) {
+            when (command) {
+                is CompanionCommand.Text -> {
+                    val response = processPrompt(command.text)
+                    if (response == null) CommandResult(false, "Алдаа гарлаа.")
+                    else CommandResult(response.outcomes.all { it.succeeded }, response.finalAnswer)
+                }
+                is CompanionCommand.Key -> when (command.key) {
+                    RemoteKey.VOLUME_UP -> {
+                        adjustVolume(10)
+                        CommandResult(true, "Дуу ${_volumeLevel.value}%")
+                    }
+                    RemoteKey.VOLUME_DOWN -> {
+                        adjustVolume(-10)
+                        CommandResult(true, "Дуу ${_volumeLevel.value}%")
+                    }
+                    RemoteKey.MUTE -> {
+                        toggleMute()
+                        CommandResult(true, if (_volumeLevel.value == 0) "Дууг хаалаа." else "Дууг нээлээ.")
+                    }
+                    RemoteKey.LISTEN -> {
+                        startListening()
+                        CommandResult(true, "ТВ сонсож байна.")
+                    }
+                }
+                is CompanionCommand.OpenYouTube -> openYouTube(command.target, device)
             }
         }
+
+    private fun openYouTube(target: YouTubeTarget, device: PairedDevice): CommandResult {
+        val app = getApplication<Application>()
+        val uris = listOf(
+            CompanionProtocol.youTubeAppUri(target),
+            when (target) {
+                is YouTubeTarget.Video -> "https://www.youtube.com/watch?v=${target.id}"
+                is YouTubeTarget.Playlist -> "https://www.youtube.com/playlist?list=${target.id}"
+            }
+        )
+        for (uri in uris) {
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(app.packageManager) == null) continue
+            return try {
+                app.startActivity(intent)
+                companion.publish(false, "${device.name}: YouTube холбоосыг нээлээ.")
+                CommandResult(true, "YouTube дээр нээлээ.")
+            } catch (e: Exception) {
+                CommandResult(false, "YouTube-ийг нээж чадсангүй.")
+            }
+        }
+        return CommandResult(false, "Энэ ТВ дээр YouTube апп эсвэл хөтөч олдсонгүй.")
     }
 
     private fun applySideEffects(response: AiThinkingResponse) {
@@ -389,6 +476,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        companion.stop()
         live.stop()
         speechManager.destroy()
         ttsManager.shutdown()
