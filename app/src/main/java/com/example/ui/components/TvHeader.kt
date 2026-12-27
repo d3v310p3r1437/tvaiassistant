@@ -121,19 +121,15 @@ fun TvHeader(
                     modifier = Modifier
                         .size(if (isCompact) 36.dp else 42.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(NeonCyan.copy(alpha = 0.3f), ElectricViolet.copy(alpha = 0.3f))
-                            )
-                        )
-                        .border(1.dp, NeonCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                        .background(TvSurface)
+                        .border(1.dp, Color(0xFF2A3A52), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.GraphicEq,
+                    // The Цуурай mark ("Хээ тусгал").
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.tsuurai_mark),
                         contentDescription = null,
-                        tint = NeonCyan,
-                        modifier = Modifier.size(if (isCompact) 20.dp else 24.dp)
+                        modifier = Modifier.size(if (isCompact) 28.dp else 34.dp)
                     )
                 }
 

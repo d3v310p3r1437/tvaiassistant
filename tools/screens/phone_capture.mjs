@@ -9,7 +9,7 @@ import path from 'node:path';
 const [, , outDir] = process.argv;
 fs.mkdirSync(outDir, { recursive: true });
 
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 function serve(root) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {

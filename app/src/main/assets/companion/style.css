@@ -16,3 +16,7 @@ button:active { background: #334155; }
 #log { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 #log li { padding: 8px 10px; border-radius: 10px; background: #1e293b; }
 #log li.user { background: #0b3a44; align-self: flex-end; }
+
+/* Цуурай mark beside the name */
+h1.brand { display: flex; align-items: center; gap: 10px; }
+h1.brand img { width: 40px; height: 40px; flex: none; }

@@ -123,7 +123,7 @@ class TvVoiceAssistantService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, TvAssistantApp.CHANNEL_ID)
             .setContentTitle("Цуурай сонсож байна")
             .setContentText("Микрофон асаалттай. Зогсоохдоо туслахын тохиргоог нээнэ үү.")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_tsuurai)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

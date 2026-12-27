@@ -53,7 +53,7 @@ object HomeScreenChannel {
             prefs.getString(KEY_CHANNEL_PROGRAMS, null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.forEach {
                 runCatching { helper.deletePreviewProgram(it) }
             }
-            val logo = Uri.parse("android.resource://${context.packageName}/${R.drawable.tv_assistant_icon}")
+            val logo = Uri.parse("android.resource://${context.packageName}/${R.drawable.tsuurai_channel_logo}")
             val ids = channels.mapIndexed { index, channel ->
                 helper.publishPreviewProgram(
                     PreviewProgram.Builder()
@@ -83,7 +83,7 @@ object HomeScreenChannel {
             val savedId = prefs.getLong(KEY_CHANNEL_ID, -1L)
             if (savedId != -1L && helper.getPreviewChannel(savedId) != null) return
 
-            val logo = Uri.parse("android.resource://${context.packageName}/${R.drawable.tv_assistant_icon}")
+            val logo = Uri.parse("android.resource://${context.packageName}/${R.drawable.tsuurai_channel_logo}")
             val channel = PreviewChannel.Builder()
                 .setDisplayName("Цуурай")
                 .setDescription("Дуут туслахыг нээж ярих")

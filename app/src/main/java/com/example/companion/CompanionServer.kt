@@ -87,6 +87,7 @@ class CompanionServer(
             method == Method.GET && uri == "/app.js" -> asset("app.js", "application/javascript; charset=utf-8")
             method == Method.GET && uri == "/style.css" -> asset("style.css", "text/css; charset=utf-8")
             method == Method.GET && uri == "/manifest.webmanifest" -> asset("manifest.webmanifest", "application/manifest+json")
+            method == Method.GET && uri in IMAGES -> image(uri.removePrefix("/"))
             method == Method.POST && uri == "/api/pair" -> pair(session)
             uri.startsWith("/api/") -> authed(session) { device -> api(session, device) }
             else -> json(Response.Status.NOT_FOUND, JSONObject().put("error", "not_found"))
@@ -176,6 +177,13 @@ class CompanionServer(
         return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, mime, String(bytes, Charsets.UTF_8)).also(::secure)
     }
 
+    /** The Цуурай mark and icons for the phone page (binary files, so not read as text). */
+    private fun image(name: String): Response {
+        val bytes = context.assets.open("companion/$name").use { it.readBytes() }
+        val mime = if (name.endsWith(".svg")) "image/svg+xml" else "image/png"
+        return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, mime, bytes.inputStream(), bytes.size.toLong()).also(::secure)
+    }
+
     private fun secure(response: Response) {
         response.addHeader("Cache-Control", "no-store")
         response.addHeader("X-Content-Type-Options", "nosniff")
@@ -234,6 +242,11 @@ class CompanionServer(
     }
 
     companion object {
+        /** Image files the phone page may load; nothing else under assets is served. */
+        val IMAGES = setOf(
+            "/favicon.svg", "/tsuurai-mark.svg", "/icon-192.png", "/icon-512.png",
+            "/icon-maskable-512.png", "/apple-touch-icon-180.png"
+        )
         const val DEFAULT_PORT = 8765
         const val SERVICE_TYPE = "_tvassistant._tcp"
         private const val MAX_EVENTS = 50
