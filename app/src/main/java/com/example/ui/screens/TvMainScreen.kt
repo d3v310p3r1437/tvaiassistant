@@ -189,7 +189,7 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                     profileLabel = familyState.profile.label
                 )
 
-                banner?.let { text ->
+                banner?.let { b ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -198,7 +198,11 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(b.text, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        b.channelId?.let { id ->
+                            com.example.ui.components.Chip("Сувгийг нээх", selected = false, onClick = { viewModel.watchChannel(id) })
+                            androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(10.dp))
+                        }
                         com.example.ui.components.Chip("Ойлголоо", selected = false, onClick = { viewModel.dismissBanner() })
                     }
                 }
@@ -278,6 +282,16 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                                 airQuality = viewModel.airQuality.collectAsState().value,
                                 sleepTimerMinutes = viewModel.sleepTimerMinutes.collectAsState().value,
                                 onExitAmbient = { viewModel.setTab(TvNavTab.ASSISTANT) }
+                            )
+                        }
+
+                        TvNavTab.CHANNELS -> {
+                            val guideState by viewModel.tvGuide.collectAsState()
+                            com.example.ui.components.TvGuideScreen(
+                                state = guideState,
+                                onWatch = { viewModel.watchChannel(it) },
+                                onToggleFavorite = { viewModel.toggleFavoriteChannel(it) },
+                                onSetProvider = { viewModel.setPreferredProvider(it) }
                             )
                         }
 

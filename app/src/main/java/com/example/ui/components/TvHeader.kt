@@ -318,6 +318,7 @@ fun TvHeader(
                         TvNavTab.PHONE -> Icons.Default.QrCode
                         TvNavTab.QUICK_ACTIONS -> Icons.Default.Bolt
                         TvNavTab.AMBIENT -> Icons.Default.Bedtime
+                        TvNavTab.CHANNELS -> Icons.Default.Tv
                         TvNavTab.FAMILY -> Icons.Default.FamilyRestroom
                         TvNavTab.SETTINGS -> Icons.Default.Settings
                     }

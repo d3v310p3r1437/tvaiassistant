@@ -21,7 +21,12 @@ import com.example.family.FamilyActions
 import com.example.family.PolicyContext
 import com.example.family.PolicyDecision
 import com.example.family.ReminderDay
+import com.example.family.ProfileType
 import com.example.family.parseClock
+import com.example.companion.PrefsStore
+import com.example.tvguide.ChannelRoute
+import com.example.tvguide.TvGuide
+import com.example.tvguide.TvGuideStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +56,8 @@ class TvActionExecutor(
 ) {
     private val TAG = "TvActionExecutor"
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    /** Default TV app and watch counts for the TV guide. */
+    val guide = TvGuideStore(PrefsStore(context, "tv_guide"))
 
     /** Latest weather fetched by a [AssistantActionType.SHOW_WEATHER] action. */
     var lastWeather: WeatherInfo? = null
@@ -60,8 +67,11 @@ class TvActionExecutor(
         try {
             when (val decision = ContentPolicy.check(action, policy())) {
                 is PolicyDecision.Deny -> fail(action, decision.message)
-                is PolicyDecision.OnlyApps ->
-                    if (!canStartActivities) needsScreen(action) else openApp(action, decision.packages)
+                is PolicyDecision.OnlyApps -> when {
+                    !canStartActivities -> needsScreen(action)
+                    action.type == AssistantActionType.CHANGE_CHANNEL -> openChannel(action, decision.packages)
+                    else -> openApp(action, decision.packages)
+                }
                 PolicyDecision.KidsYouTube ->
                     if (!canStartActivities) needsScreen(action) else openKidsYouTube(action)
                 PolicyDecision.Allow -> run(action, canStartActivities)
@@ -95,10 +105,8 @@ class TvActionExecutor(
                 AssistantActionType.PLAY_YOUTUBE ->
                     if (!canStartActivities) needsScreen(action) else openYouTube(action)
                 AssistantActionType.SHOW_WEATHER -> weather(action)
-                AssistantActionType.CHANGE_CHANNEL -> fail(
-                    action,
-                    "Шууд ТВ суваг тоглуулах боломж одоогоор байхгүй. Voo, Look TV эсвэл MOTV аппаар үзэх бол \"Voo нээ\" гэж хэлээрэй."
-                )
+                AssistantActionType.CHANGE_CHANNEL ->
+                    if (!canStartActivities) needsScreen(action) else openChannel(action)
                 AssistantActionType.SET_SLEEP_TIMER -> {
                     val minutes = action.numericValue ?: 0
                     if (minutes <= 0) {
@@ -110,12 +118,14 @@ class TvActionExecutor(
                     }
                 }
                 AssistantActionType.SET_REMINDER -> {
-                    val day = ReminderDay.parse(action.parameter.substringBefore('|'))
-                    val clock = parseClock(action.parameter.substringAfter('|'))
+                    val parts = action.parameter.split('|')
+                    val day = ReminderDay.parse(parts.getOrNull(0))
+                    val clock = parseClock(parts.getOrNull(1))
+                    val channelId = parts.getOrNull(2)?.takeIf { TvGuide.channelById(it) != null }
                     when {
                         f == null -> fail(action, "Сануулга энд ажиллахгүй.")
                         day == null || clock == null -> fail(action, "Сануулгын цагийг ойлгосонгүй.")
-                        else -> ok(action, f.addReminder(action.query, clock.first, clock.second, day))
+                        else -> ok(action, f.addReminder(action.query, clock.first, clock.second, day, channelId))
                     }
                 }
                 AssistantActionType.SHOW_BRIEF ->
@@ -160,6 +170,28 @@ class TvActionExecutor(
             }
         }
         return fail(action, "Энэ ТВ дээр YouTube апп эсвэл хөтөч олдсонгүй.")
+    }
+
+    /**
+     * Opens the TV app (Voo, Look TV, MOTV.mn) for a channel. No deep link to a channel could be
+     * confirmed for these apps, so the app opens and the user picks the channel there.
+     */
+    private fun openChannel(action: AssistantAction, onlyPackages: Set<String>? = null): ActionOutcome {
+        val all = launchableApps()
+        val apps = if (onlyPackages == null) all else all.filter { it.packageName in onlyPackages }
+        val route = TvGuide.route(action.parameter, action.query.ifBlank { null }, TvGuide.installedProviders(apps), guide.preferredProviderId)
+        if (route !is ChannelRoute.Open) {
+            if (onlyPackages != null && route !is ChannelRoute.ChooseProvider && TvGuide.installedProviders(all).isNotEmpty()) {
+                return fail(action, "ТВ-ийн аппыг хүүхдийн профайлд нээх зөвшөөрөлгүй. Эцэг эх нь \"Гэр бүл\" цэснээс зөвшөөрч болно.")
+            }
+            return fail(action, TvGuide.message(route))
+        }
+        val pm = context.packageManager
+        val intent = pm.getLeanbackLaunchIntentForPackage(route.packageName) ?: pm.getLaunchIntentForPackage(route.packageName)
+            ?: return fail(action, "${route.provider.name}-г нээж чадсангүй.")
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (policy().type != ProfileType.CHILD) TvGuide.findChannel(action.parameter)?.let { guide.recordWatched(it.id) }
+        return ok(action, TvGuide.message(route))
     }
 
     /** YouTube Kids instead of YouTube for the child profile; it cannot be told what to search for. */

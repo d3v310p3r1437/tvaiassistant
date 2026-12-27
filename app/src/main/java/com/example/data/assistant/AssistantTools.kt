@@ -32,6 +32,7 @@ object AssistantTools {
     const val P_TEXT = "text"
     const val P_TIME = "time"
     const val P_DAY = "day"
+    const val P_PROVIDER = "provider"
 
     const val DIRECTION_UP = "up"
     const val DIRECTION_DOWN = "down"
@@ -90,7 +91,8 @@ object ToolCallMapper {
             AssistantTools.PLAY_CHANNEL -> {
                 val channel = args[AssistantTools.P_CHANNEL]
                     ?: return ToolMapping.Invalid("Аль сувгийг үзэх вэ?")
-                action(AssistantActionType.CHANGE_CHANNEL, "Суваг", parameter = channel)
+                // query carries the app the user named (Voo, Look TV, MOTV.mn), if any.
+                action(AssistantActionType.CHANGE_CHANNEL, "Суваг", parameter = channel, query = args[AssistantTools.P_PROVIDER].orEmpty())
             }
             AssistantTools.SET_SLEEP_TIMER -> {
                 val minutes = args[AssistantTools.P_MINUTES]?.toDoubleOrNull()?.toInt()
@@ -109,9 +111,12 @@ object ToolCallMapper {
                     ?: return ToolMapping.Invalid("Хэдэн цагт сануулах вэ?")
                 val day = com.example.family.ReminderDay.parse(args[AssistantTools.P_DAY])
                     ?: return ToolMapping.Invalid("Өнөөдөр, маргааш уу, эсвэл өдөр бүр үү?")
+                // An optional channel lets the reminder offer to open it when the time comes.
+                val channel = com.example.tvguide.TvGuide.findChannel(args[AssistantTools.P_CHANNEL])?.id.orEmpty()
                 action(
                     AssistantActionType.SET_REMINDER, "Сануулга",
-                    query = text, parameter = "${day.word}|%02d:%02d".format(clock.first, clock.second)
+                    query = text,
+                    parameter = "${day.word}|%02d:%02d".format(clock.first, clock.second) + if (channel.isEmpty()) "" else "|$channel"
                 )
             }
             AssistantTools.MORNING_BRIEF -> action(AssistantActionType.SHOW_BRIEF, "Өглөөний товч")

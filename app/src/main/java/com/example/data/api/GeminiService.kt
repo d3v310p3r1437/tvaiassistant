@@ -61,7 +61,9 @@ object GeminiService {
 - Апп нээх: open_app.
 - YouTube дээр хайх, тоглуулах: play_youtube.
 - Цаг агаар: get_weather. Хот хэлээгүй бол city-д "Улаанбаатар" гэж өг.
-- ТВ суваг үзэх: play_channel.
+- ТВ суваг үзэх: play_channel. Энэ нь Voo, Look TV, MOTV.mn аппыг нээдэг; сувгийг апп дотроос сонгоно.
+- Хөтөлбөрийн хуваарь чамд байхгүй. "Өнөө орой юу гарах вэ" гэх мэт асуултад зохиож хариулахгүй, мэдэхгүй гэж шударга хэл.
+- Нэвтрүүлгийн сануулга ("8 цагт MNB-ийн мэдээг сануул"): set_reminder, channel-д сувгийн нэрийг өг.
 - Тодорхой хугацааны дараа дуу хаах (унтах цаг): set_sleep_timer. 0 минут бол цуцлах.
 - Сануулга тавих: set_reminder. Цагийг 24 цагийн хэлбэрээр өг.
 - "Өглөөний товч", "өнөөдрийн мэдээ товчоор" гэвэл: morning_brief.
@@ -117,8 +119,12 @@ object GeminiService {
         ),
         FunctionDeclaration(
             AssistantTools.PLAY_CHANNEL,
-            "Шууд ТВ сувгийг нэр эсвэл дугаараар нь тоглуулна.",
-            mapOf(AssistantTools.P_CHANNEL to Schema.string("Сувгийн нэр эсвэл дугаар"))
+            "Монгол ТВ сувгийг үзэхэд Voo, Look TV эсвэл MOTV.mn аппыг нээнэ; сувгаа апп дотроос сонгоно.",
+            mapOf(
+                AssistantTools.P_CHANNEL to Schema.string("Сувгийн нэр, жишээ нь MNB, TV5, Eagle"),
+                AssistantTools.P_PROVIDER to Schema.string("Хэрэглэгч нэрлэсэн апп: Voo, Look TV эсвэл MOTV.mn")
+            ),
+            optionalParameters = listOf(AssistantTools.P_PROVIDER)
         ),
         FunctionDeclaration(
             AssistantTools.SET_SLEEP_TIMER,
@@ -131,9 +137,10 @@ object GeminiService {
             mapOf(
                 AssistantTools.P_TEXT to Schema.string("Юуг сануулах, богино өгүүлбэр"),
                 AssistantTools.P_TIME to Schema.string("Цаг 24 цагийн хэлбэрээр, жишээ нь 08:30 эсвэл 20:00"),
-                AssistantTools.P_DAY to Schema.enumeration(listOf("today", "tomorrow", "daily"), "Өнөөдөр, маргааш, эсвэл өдөр бүр")
+                AssistantTools.P_DAY to Schema.enumeration(listOf("today", "tomorrow", "daily"), "Өнөөдөр, маргааш, эсвэл өдөр бүр"),
+                AssistantTools.P_CHANNEL to Schema.string("Нэвтрүүлгийн суваг (хэрэглэгч хэлсэн бол), жишээ нь MNB")
             ),
-            optionalParameters = listOf(AssistantTools.P_DAY)
+            optionalParameters = listOf(AssistantTools.P_DAY, AssistantTools.P_CHANNEL)
         ),
         FunctionDeclaration(
             AssistantTools.MORNING_BRIEF,

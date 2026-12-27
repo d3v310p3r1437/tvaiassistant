@@ -95,10 +95,16 @@ class MainActivity : ComponentActivity() {
 
     private fun handleListenIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == HomeScreenChannel.LISTEN_SCHEME && data.host == HomeScreenChannel.LISTEN_HOST) {
-            pendingListen = true
+        if (data.scheme != HomeScreenChannel.LISTEN_SCHEME) return
+        when (data.host) {
+            HomeScreenChannel.LISTEN_HOST -> pendingListen = true
+            // A channel card on the home screen or a show reminder: open that channel's TV app.
+            HomeScreenChannel.WATCH_HOST -> data.getQueryParameter("channel")?.let { pendingWatch = it }
         }
     }
+
+    /** Opens the TV app once the screen is visible (an activity can only be started from the foreground). */
+    private var pendingWatch: String? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -118,6 +124,14 @@ class MainActivity : ComponentActivity() {
         // Phones can reach the TV only while the assistant is on screen.
         viewModel.startCompanion()
         viewModel.onScreenShown()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pendingWatch?.let {
+            pendingWatch = null
+            viewModel.watchChannel(it)
+        }
     }
 
     override fun onStop() {
