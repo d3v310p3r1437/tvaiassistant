@@ -265,8 +265,7 @@ fun WeatherOverlay(
                         )
                         .tvFocusable(
                             onClick = { onCitySelected(city) },
-                            shape = RoundedCornerShape(16.dp),
-                            focusBorderColor = NeonCyan
+                            shape = RoundedCornerShape(16.dp)
                         )
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {

@@ -121,7 +121,7 @@ class TvVoiceAssistantService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification: Notification = NotificationCompat.Builder(this, TvAssistantApp.CHANNEL_ID)
-            .setContentTitle("ТВ туслах сонсож байна")
+            .setContentTitle("Цуурай сонсож байна")
             .setContentText("Микрофон асаалттай. Зогсоохдоо туслахын тохиргоог нээнэ үү.")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)

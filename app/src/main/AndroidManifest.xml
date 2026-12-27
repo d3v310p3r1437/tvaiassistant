@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only to set reminder alarms again after a restart; the app does not open itself at boot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Lets the app add its "ТВ туслах" row to the Android TV home screen. -->
+    <!-- Lets the app add its "Цуурай" row to the Android TV home screen. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <queries>

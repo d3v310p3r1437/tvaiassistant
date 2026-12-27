@@ -43,7 +43,7 @@ class TvAssistantApp : Application() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "ТВ туслахын микрофон", NotificationManager.IMPORTANCE_LOW).apply {
+            val channel = NotificationChannel(CHANNEL_ID, "Цуурайн микрофон", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Арын горимд микрофон асаалттай үед харагдана"
                 setShowBadge(false)
             }

@@ -200,7 +200,7 @@ class CompanionServer(
     private fun registerNsd() {
         val manager = context.getSystemService(NsdManager::class.java) ?: return
         val info = NsdServiceInfo().apply {
-            serviceName = "TV AI Assistant"
+            serviceName = "Tsuurai TV"
             serviceType = SERVICE_TYPE
             port = listeningPort
         }

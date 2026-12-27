@@ -62,12 +62,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class TvNavTab(val title: String, val iconName: String) {
-    ASSISTANT("AI Туслах", "mic"),
+    ASSISTANT("Туслах", "mic"),
     WEATHER("Цаг агаар", "cloud"),
-    PHONE("Утас холбох", "phone"),
+    PHONE("Утас", "phone"),
     QUICK_ACTIONS("Тушаалууд", "bolt"),
-    AMBIENT("Амрах горим", "palette"),
-    CHANNELS("ТВ суваг", "tv"),
+    AMBIENT("Амрах", "palette"),
+    CHANNELS("Суваг", "tv"),
     FAMILY("Гэр бүл", "family"),
     SETTINGS("Тохиргоо", "settings")
 }
@@ -710,7 +710,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     /** Plays a short Mongolian sample so the user can hear the chosen voice and pace. */
     fun previewVoice() {
         ttsManager.stop()
-        ttsManager.speak("Сайн байна уу. Би таны ТВ-ийн туслах. Энэ миний хоолой.")
+        ttsManager.speak("Сайн байна уу. Би Цуурай, таны ТВ-ийн туслах. Энэ миний хоолой.")
     }
 
     private fun updateVoice(settings: VoiceSettings) {

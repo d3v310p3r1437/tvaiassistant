@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Mic
@@ -105,7 +106,7 @@ fun TvHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = if (isCompact) 16.dp else 24.dp,
+                    horizontal = if (isCompact) 16.dp else 32.dp,
                     vertical = if (isCompact) 10.dp else 14.dp
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -129,8 +130,8 @@ fun TvHeader(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Tv,
-                        contentDescription = "TV Logo",
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = null,
                         tint = NeonCyan,
                         modifier = Modifier.size(if (isCompact) 20.dp else 24.dp)
                     )
@@ -141,10 +142,9 @@ fun TvHeader(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "TV AI ASSISTANT",
-                            style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.8.sp,
+                            text = "Цуурай",
+                            style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -160,11 +160,16 @@ fun TvHeader(
                         }
                     }
 
+                    // Who is watching, when it is not the adult profile.
                     Text(
-                        text = "Gemini • Firebase AI Logic",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ThinkingGold,
-                        fontWeight = FontWeight.SemiBold,
+                        text = when (profileLabel) {
+                            "Хүүхэд" -> "Хүүхдийн профайл"
+                            "Ахмад" -> "Ахмадын профайл"
+                            else -> "Монгол дуут туслах"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (profileLabel != null && profileLabel != "Том хүн") ThinkingGold else com.example.ui.theme.TextSecondary,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -257,8 +262,7 @@ fun TvHeader(
                         )
                         .tvFocusable(
                             onClick = onMicClick,
-                            shape = CircleShape,
-                            focusBorderColor = NeonCyan
+                            shape = CircleShape
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -283,8 +287,7 @@ fun TvHeader(
                         )
                         .tvFocusable(
                             onClick = { onTabSelected(TvNavTab.SETTINGS) },
-                            shape = CircleShape,
-                            focusBorderColor = NeonCyan
+                            shape = CircleShape
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -304,10 +307,11 @@ fun TvHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 32.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TvNavTab.entries.forEach { tab ->
+                // Settings is the gear button above, so the row fits without scrolling.
+                TvNavTab.entries.filter { it != TvNavTab.SETTINGS }.forEach { tab ->
                     val isSelected = currentTab == tab
                     val icon = when (tab) {
                         TvNavTab.ASSISTANT -> Icons.Default.Mic
@@ -321,8 +325,7 @@ fun TvHeader(
                     }
 
                     TvNavTabPill(
-                        // The family tab shows who is using the TV now.
-                        title = if (tab == TvNavTab.FAMILY && profileLabel != null) "${tab.title}: $profileLabel" else tab.title,
+                        title = tab.title,
                         icon = icon,
                         isSelected = isSelected,
                         onClick = { onTabSelected(tab) }
@@ -340,26 +343,23 @@ fun TvNavTabPill(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (isSelected) NeonCyan.copy(alpha = 0.2f) else TvSurface
-    val borderCol = if (isSelected) NeonCyan else Color(0xFF1E293B)
+    // Selected: filled cyan. Focused (remote): white ring from tvFocusable. Never the same look.
+    val bg = if (isSelected) NeonCyan else TvSurface
+    val borderCol = if (isSelected) NeonCyan else Color(0xFF2A3A52)
 
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(24.dp))
             .background(bg)
             .border(1.5.dp, borderCol, RoundedCornerShape(24.dp))
-            .tvFocusable(
-                onClick = onClick,
-                shape = RoundedCornerShape(24.dp),
-                focusBorderColor = NeonCyan
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .tvFocusable(onClick = onClick, shape = RoundedCornerShape(24.dp))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = title,
-            tint = if (isSelected) NeonCyan else Color(0xFF94A3B8),
+            tint = if (isSelected) Color(0xFF04131A) else Color(0xFFCBD5E1),
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -367,7 +367,7 @@ fun TvNavTabPill(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) Color.White else Color(0xFF94A3B8),
+            color = if (isSelected) Color(0xFF04131A) else Color(0xFFE2E8F0),
             maxLines = 1,
             softWrap = false
         )

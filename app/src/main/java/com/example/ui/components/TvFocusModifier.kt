@@ -28,8 +28,8 @@ fun Modifier.tvFocusable(
     onClick: () -> Unit,
     shape: Shape = RoundedCornerShape(16.dp),
     focusBorderColor: Color = DPadFocusBorder,
-    borderWidth: Dp = 2.5.dp,
-    scaleFactor: Float = 1.04f,
+    borderWidth: Dp = 3.dp,
+    scaleFactor: Float = 1.05f,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ): Modifier {
     val isFocused by interactionSource.collectIsFocusedAsState()

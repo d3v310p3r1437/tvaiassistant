@@ -13,7 +13,7 @@ import com.example.R
 import com.example.tvguide.TvChannel
 
 /**
- * Adds a "ТВ туслах" row to the Android TV home screen with one "Ярих" card. Selecting the card
+ * Adds a "Цуурай" row to the Android TV home screen with one "Ярих" card. Selecting the card
  * opens the assistant and starts listening.
  *
  * This replaces the old start-at-boot behaviour, which Android 10+ blocks: the app no longer opens
@@ -85,7 +85,7 @@ object HomeScreenChannel {
 
             val logo = Uri.parse("android.resource://${context.packageName}/${R.drawable.tv_assistant_icon}")
             val channel = PreviewChannel.Builder()
-                .setDisplayName("ТВ туслах")
+                .setDisplayName("Цуурай")
                 .setDescription("Дуут туслахыг нээж ярих")
                 .setAppLinkIntentUri(listenUri)
                 .setLogo(logo)
