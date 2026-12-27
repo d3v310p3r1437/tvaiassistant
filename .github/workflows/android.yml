@@ -26,15 +26,54 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # The debug signing config expects debug.keystore in the repo root; it is not committed.
       - name: Speech eval tool tests
         run: python3 -m unittest discover -s tools/stt_eval -v
 
-      - name: Create debug keystore
+      - name: CI check tool tests
+        run: python3 -m unittest discover -s tools/ci -v
+
+      # Firebase config comes from the repository secret GOOGLE_SERVICES_JSON (the whole file).
+      # Without it (not set yet, or a pull request from a fork) the app builds as before, with
+      # Gemini switched off. The file contents are never printed.
+      - name: Firebase config from secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-            -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::notice title=Firebase::GOOGLE_SERVICES_JSON secret is not set; building without Firebase (Gemini off)"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 tools/ci/check_google_services.py app/google-services.json com.aistudio.tvassistant.zkwp
+          echo "::notice title=Firebase::google-services.json written from the GOOGLE_SERVICES_JSON secret"
+
+      # The debug signing config expects debug.keystore in the repo root (store and key password
+      # "android", alias "androiddebugkey"); it is not committed. With the DEBUG_KEYSTORE_BASE64
+      # secret every build is signed with the same key, so a new APK installs over the old one and
+      # the App Check debug token stays. Without it a throwaway key is made, as before.
+      - name: Debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > debug.keystore 2>/dev/null; then
+              echo "::error title=Signing::DEBUG_KEYSTORE_BASE64 is not valid base64" >&2
+              exit 1
+            fi
+            if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::error title=Signing::DEBUG_KEYSTORE_BASE64 must be a keystore with password android and alias androiddebugkey (see README)" >&2
+              exit 1
+            fi
+            sha=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n 's/^[[:space:]]*SHA256: //p')
+            echo "::notice title=Signing::stable debug key from DEBUG_KEYSTORE_BASE64, certificate SHA-256 $sha"
+          else
+            keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+            echo "::notice title=Signing::DEBUG_KEYSTORE_BASE64 secret is not set; signed with a new throwaway debug key"
+          fi
 
       - name: Unit tests
         run: ./gradlew --no-configuration-cache testDebugUnitTest
@@ -55,13 +94,14 @@ jobs:
       - name: Build debug APK
         run: ./gradlew --no-configuration-cache assembleDebug
 
+      # Allows only the Firebase config key from google-services.json; any other Google API key
+      # or a keyed Gemini URL fails the build.
       - name: Check that no Gemini API key is in the APK
-        run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          if unzip -p "$apk" | grep -a -E -q 'AIza[0-9A-Za-z_-]{35}|generativelanguage\.googleapis\.com/v1beta/models/.*key='; then
-            echo "Found something that looks like a Google API key or a keyed Gemini URL in the APK" >&2
-            exit 1
-          fi
+        run: python3 tools/ci/apk_key_check.py app/build/outputs/apk/debug/app-debug.apk app/google-services.json
+
+      - name: Remove google-services.json and debug.keystore
+        if: always()
+        run: rm -f app/google-services.json debug.keystore
 
       - uses: actions/upload-artifact@v4
         if: always()
