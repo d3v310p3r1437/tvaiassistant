@@ -6,7 +6,11 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.api.AirQuality
+import com.example.data.api.AirQualityService
+import com.example.data.api.DailyPhoto
 import com.example.data.api.GeminiService
+import com.example.data.api.PhotoOfTheDay
 import com.example.data.api.WeatherResult
 import com.example.data.api.WeatherService
 import com.example.data.assistant.AssistantEngine
@@ -20,6 +24,18 @@ import com.example.companion.PairedDevice
 import com.example.companion.PrefsStore
 import com.example.companion.RemoteKey
 import com.example.companion.YouTubeTarget
+import com.example.family.BriefInput
+import com.example.family.ContentPolicy
+import com.example.family.FamilyActions
+import com.example.family.FamilyManager
+import com.example.family.FamilyUiState
+import com.example.family.Favorite
+import com.example.family.FavoriteKind
+import com.example.family.MorningBrief
+import com.example.family.ParentPin
+import com.example.family.ProfileType
+import com.example.family.ReminderAlarms
+import com.example.family.ReminderDay
 import com.example.relay.FirebaseRelayBackend
 import com.example.relay.RelayManager
 import com.example.relay.RelayUiState
@@ -50,8 +66,12 @@ enum class TvNavTab(val title: String, val iconName: String) {
     PHONE("Утас холбох", "phone"),
     QUICK_ACTIONS("Тушаалууд", "bolt"),
     AMBIENT("Амрах горим", "palette"),
+    FAMILY("Гэр бүл", "family"),
     SETTINGS("Тохиргоо", "settings")
 }
+
+/** Asking a parent for the PIN before [title]. */
+data class PinPrompt(val title: String, val error: String? = null)
 
 sealed interface AssistantUiState {
     data object Idle : AssistantUiState
@@ -62,11 +82,24 @@ sealed interface AssistantUiState {
 }
 
 class TvAssistantViewModel(application: Application) : AndroidViewModel(application) {
-    private val actionExecutor = TvActionExecutor(application)
+    /** Profiles, child limits, PIN, favourites and reminders (on this TV only). */
+    val family = FamilyManager(application)
+    val familyUi: StateFlow<FamilyUiState> = family.ui
+
+    private val familyActions = object : FamilyActions {
+        override fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay): String =
+            this@TvAssistantViewModel.addReminder(text, hour, minute, day)
+
+        override suspend fun morningBrief(): String = buildMorningBrief()
+
+        override fun clearHistory(): String = this@TvAssistantViewModel.clearHistory()
+    }
+
+    private val actionExecutor = TvActionExecutor(application, policy = { family.policy() }, family = familyActions)
     val ttsManager = TextToSpeechManager(application, viewModelScope)
     val speechManager = SpeechManager(application, viewModelScope) { ttsManager.isSpeaking.value }
 
-    private val engine = AssistantEngine(application) { action, canStart ->
+    private val engine = AssistantEngine(application, isChild = { family.profile == ProfileType.CHILD }) { action, canStart ->
         actionExecutor.execute(action, canStart)
     }
 
@@ -170,10 +203,266 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         loadWeather("Улаанбаатар")
+        applyProfileEffects()
+        ReminderAlarms.scheduleNext(application, family.reminderStore.all())
+        viewModelScope.launch {
+            // Starts after construction: viewModelScope runs this at once, before later properties exist.
+            kotlinx.coroutines.delay(1_000L)
+            while (true) {
+                familyTick()
+                kotlinx.coroutines.delay(30_000L)
+            }
+        }
     }
 
     fun setTab(tab: TvNavTab) {
+        if (family.profile == ProfileType.CHILD && tab in PARENT_TABS) {
+            withParent("${tab.title} нээх") { _currentTab.value = tab }
+            return
+        }
         _currentTab.value = tab
+        if (tab == TvNavTab.AMBIENT) loadAmbientExtras()
+    }
+
+    // ---------------------------------------------------------------- family
+
+    private val _pinPrompt = MutableStateFlow<PinPrompt?>(null)
+    val pinPrompt: StateFlow<PinPrompt?> = _pinPrompt.asStateFlow()
+    private var pinAction: (() -> Unit)? = null
+    private var parentUnlockedUntil = 0L
+
+    private val _banner = MutableStateFlow<String?>(null)
+    /** A reminder that came due while the screen is open. */
+    val banner: StateFlow<String?> = _banner.asStateFlow()
+
+    private val _airQuality = MutableStateFlow<AirQuality?>(null)
+    val airQuality: StateFlow<AirQuality?> = _airQuality.asStateFlow()
+
+    private val _dailyPhoto = MutableStateFlow<DailyPhoto?>(null)
+    val dailyPhoto: StateFlow<DailyPhoto?> = _dailyPhoto.asStateFlow()
+    private var dailyPhotoDate: String? = null
+
+    private val _notificationPermissionWanted = MutableStateFlow(false)
+    /** Set when the first reminder is added, so the activity can ask for the notification permission. */
+    val notificationPermissionWanted: StateFlow<Boolean> = _notificationPermissionWanted.asStateFlow()
+
+    /** Larger text for the elder profile. */
+    val fontScale: StateFlow<Float> = MutableStateFlow(1f).also { scale ->
+        viewModelScope.launch { family.ui.collect { scale.value = if (it.profile == ProfileType.ELDER) 1.2f else 1f } }
+    }
+
+    /** Runs [action] now if no PIN is set or a parent unlocked in the last 5 minutes; otherwise asks for the PIN. */
+    fun withParent(title: String, action: () -> Unit) {
+        if (!family.pin.isSet() || System.currentTimeMillis() < parentUnlockedUntil) {
+            action()
+            return
+        }
+        pinAction = action
+        _pinPrompt.value = PinPrompt(title)
+    }
+
+    fun submitPin(pin: String) {
+        val prompt = _pinPrompt.value ?: return
+        when (val result = family.pin.verify(pin)) {
+            ParentPin.Check.Ok, ParentPin.Check.NotSet -> {
+                parentUnlockedUntil = System.currentTimeMillis() + PARENT_UNLOCK_MS
+                _pinPrompt.value = null
+                pinAction?.invoke()
+                pinAction = null
+            }
+            is ParentPin.Check.Wrong -> _pinPrompt.value = prompt.copy(error = "PIN буруу. ${result.triesLeft} оролдлого үлдлээ.")
+            is ParentPin.Check.Locked -> {
+                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(result.untilMs))
+                _pinPrompt.value = prompt.copy(error = "Хэт олон буруу оролдлого. $time хүртэл түр хаагдлаа.")
+            }
+        }
+    }
+
+    fun cancelPin() {
+        _pinPrompt.value = null
+        pinAction = null
+    }
+
+    /** Sets or changes the PIN; returns a message to show. */
+    fun setParentPin(newPin: String, currentPin: String?): String =
+        when {
+            !ParentPin.isValidFormat(newPin) -> "PIN 4–6 оронтой тоо байна."
+            family.pin.set(newPin, currentPin) -> {
+                family.refresh()
+                "PIN хадгалагдлаа."
+            }
+            else -> "Одоогийн PIN буруу байна."
+        }
+
+    fun clearParentPin(currentPin: String): String =
+        if (family.pin.clear(currentPin)) {
+            family.refresh()
+            "PIN устгалаа. Хүүхдийн профайлаас PIN-гүйгээр гарч болно."
+        } else {
+            "PIN буруу байна."
+        }
+
+    fun selectProfile(type: ProfileType) {
+        if (family.needsPinToSelect(type)) {
+            withParent("${ProfileType.CHILD.label} профайлаас гарах") { switchProfile(type) }
+        } else {
+            switchProfile(type)
+        }
+    }
+
+    private fun switchProfile(type: ProfileType) {
+        family.selectProfile(type)
+        if (type == ProfileType.CHILD) {
+            // The child profile keeps no conversation history and does not use the live mode.
+            live.stop()
+            engine.clearHistory()
+            _history.value = emptyList()
+            if (_currentTab.value in PARENT_TABS) _currentTab.value = TvNavTab.ASSISTANT
+            parentUnlockedUntil = 0L
+        }
+        applyProfileEffects()
+    }
+
+    /** Voice and speech settings that go with the profile: the elder profile speaks slower and always aloud. */
+    private fun applyProfileEffects() {
+        ttsManager.voiceSettings = effectiveVoice()
+    }
+
+    private fun effectiveVoice(): VoiceSettings =
+        if (family.profile == ProfileType.ELDER) _voiceSettings.value.copy(pace = SpeechPace.SLOW) else _voiceSettings.value
+
+    private fun speaksAloud(): Boolean = _isTtsEnabled.value || family.profile == ProfileType.ELDER
+
+    fun setChildLimit(minutes: Int) = withParent("Хүүхдийн цагийн хязгаар") { family.setDailyLimit(minutes) }
+
+    fun setChildAppAllowed(packageName: String, allowed: Boolean) =
+        withParent("Хүүхдэд апп зөвшөөрөх") { family.setAppAllowed(packageName, allowed) }
+
+    fun addChildMinutes(minutes: Int) = withParent("Хүүхдэд $minutes минут нэмэх") {
+        family.addBonusMinutes(minutes)
+    }
+
+    /** Apps on this TV, for the child allow list. */
+    fun installedApps() = actionExecutor.installedApps()
+
+    fun removeFavorite(item: Favorite) = family.removeFavorite(item)
+
+    fun clearFavorites() = withParent("Түүх устгах") { clearHistory() }
+
+    fun runFavorite(item: Favorite) = submitVoicePrompt(item.command)
+
+    fun removeReminder(id: String) {
+        family.removeReminder(id)
+        ReminderAlarms.scheduleNext(getApplication(), family.reminderStore.all())
+    }
+
+    fun setAutoBrief(on: Boolean) = family.setAutoBrief(on)
+
+    fun setAmbientPhotos(on: Boolean) {
+        family.setAmbientPhotos(on)
+        if (!on) _dailyPhoto.value = null else loadAmbientExtras()
+    }
+
+    fun dismissBanner() {
+        _banner.value = null
+    }
+
+    fun notificationPermissionAsked() {
+        _notificationPermissionWanted.value = false
+    }
+
+    /** Called when the assistant screen comes up: the morning brief, once a day per profile. */
+    fun onScreenShown() {
+        family.refresh()
+        if (family.takeAutoBriefTurn()) playMorningBrief()
+    }
+
+    fun playMorningBrief() {
+        viewModelScope.launch {
+            _assistantState.value = AssistantUiState.Thinking("Өглөөний товч", AssistantEngine.OFFLINE_LABEL, false)
+            val text = buildMorningBrief()
+            val response = AiThinkingResponse(rawPrompt = "Өглөөний товч", finalAnswer = text, modelUsed = AssistantEngine.OFFLINE_LABEL)
+            _assistantState.value = AssistantUiState.Success(response)
+            if (speaksAloud()) ttsManager.speak(text)
+        }
+    }
+
+    private suspend fun buildMorningBrief(): String {
+        val weather = (WeatherService.fetchWeather(_weatherInfo.value?.cityName ?: "Улаанбаатар") as? WeatherResult.Success)
+            ?.info?.also { _weatherInfo.value = it } ?: _weatherInfo.value
+        val place = WeatherService.locate(weather?.cityName ?: "Улаанбаатар")
+        val air = place?.let { AirQualityService.fetch(it.latitude, it.longitude) }?.also { _airQuality.value = it }
+        val state = family.ui.value
+        return MorningBrief.compose(
+            BriefInput(
+                profile = state.profile,
+                nowMs = System.currentTimeMillis(),
+                weather = weather,
+                air = air,
+                reminders = family.reminderStore.laterToday(),
+                childMinutesLeft = if (state.profile == ProfileType.CHILD) state.childMinutesLeft else null
+            ),
+            MorningBrief.wordsPerSecond(effectiveVoice().pace.androidRate)
+        )
+    }
+
+    private fun addReminder(text: String, hour: Int, minute: Int, day: ReminderDay): String {
+        val reminder = family.addReminder(text, hour, minute, day)
+            ?: return if (day == ReminderDay.TODAY) "Өнөөдрийн %02d:%02d өнгөрсөн байна. Маргааш уу?".format(hour, minute)
+            else "Сануулга нэмж чадсангүй: ${com.example.family.ReminderStore.MAX_ITEMS} сануулга дүүрсэн байна."
+        ReminderAlarms.scheduleNext(getApplication(), family.reminderStore.all())
+        _notificationPermissionWanted.value = true
+        val dayWord = when (day) {
+            ReminderDay.TODAY -> "Өнөөдөр"
+            ReminderDay.TOMORROW -> "Маргааш"
+            ReminderDay.DAILY -> "Өдөр бүр"
+        }
+        return "$dayWord ${reminder.timeText}-д \"${reminder.text}\" гэж сануулна."
+    }
+
+    private fun clearHistory(): String {
+        engine.clearHistory()
+        _history.value = emptyList()
+        family.clearFavorites()
+        return "Ярианы түүх болон дуртай жагсаалтыг устгалаа."
+    }
+
+    private fun familyTick() {
+        if (family.tick()) {
+            // Time is up: mute the TV and lock the assistant until a parent adds time.
+            actionExecutor.setMuted(true)
+            _volumeLevel.value = 0
+            live.stop()
+        }
+        val due = family.takeDueReminders()
+        if (due.isNotEmpty()) {
+            for (reminder in due) {
+                if (isScreenVisible) {
+                    _banner.value = "Сануулга ${reminder.timeText}: ${reminder.text}"
+                    if (speaksAloud() && !family.policy().timeUp) ttsManager.speak("Сануулга: ${reminder.text}")
+                } else {
+                    ReminderAlarms.notify(getApplication(), reminder)
+                }
+            }
+            ReminderAlarms.scheduleNext(getApplication(), family.reminderStore.all())
+        }
+    }
+
+    private fun loadAmbientExtras() {
+        viewModelScope.launch {
+            if (_airQuality.value == null) {
+                WeatherService.locate(_weatherInfo.value?.cityName ?: "Улаанбаатар")?.let { place ->
+                    _airQuality.value = AirQualityService.fetch(place.latitude, place.longitude)
+                }
+            }
+            if (!family.ui.value.ambientPhotos) return@launch
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            if (dailyPhotoDate == today && _dailyPhoto.value != null) return@launch
+            PhotoOfTheDay.fetch(today)?.let {
+                _dailyPhoto.value = it
+                dailyPhotoDate = today
+            }
+        }
     }
 
     fun toggleLanguage() {
@@ -244,7 +533,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /** Whether a mic press will open a Gemini Live conversation rather than one-shot listening. */
-    fun willUseLive(): Boolean = _liveMode.value && isAiConfigured && hasInternet()
+    fun willUseLive(): Boolean =
+        _liveMode.value && isAiConfigured && family.profile != ProfileType.CHILD && hasInternet()
 
     fun startListening() {
         // Stop talking first so the microphone does not pick up the TV's own voice.
@@ -259,7 +549,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
                 _assistantState.value = AssistantUiState.Idle
             } else {
                 _assistantState.value = AssistantUiState.Listening(_speechLanguage.value)
-                live.start(_voiceSettings.value)
+                live.start(effectiveVoice())
             }
             return
         }
@@ -278,7 +568,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         )
         applySideEffects(response)
         _assistantState.value = AssistantUiState.Success(response)
-        _history.value = (listOf(response) + _history.value).take(16)
+        if (family.profile != ProfileType.CHILD) _history.value = (listOf(response) + _history.value).take(16)
         if (turn.userText.isNotBlank()) publishToPhones(true, turn.userText)
         publishToPhones(false, response.finalAnswer)
     }
@@ -317,7 +607,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun updateVoice(settings: VoiceSettings) {
         _voiceSettings.value = settings
-        ttsManager.voiceSettings = settings
+        ttsManager.voiceSettings = effectiveVoice()
         prefs.edit()
             .putString(KEY_VOICE, settings.voice)
             .putString(KEY_PACE, settings.pace.name)
@@ -359,8 +649,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
             val response = engine.process(prompt, _forceHighThinking.value, canStartActivities = isScreenVisible)
             applySideEffects(response)
             _assistantState.value = AssistantUiState.Success(response)
-            if (_isTtsEnabled.value) ttsManager.speak(response.finalAnswer)
-            _history.value = (listOf(response) + _history.value).take(16)
+            if (speaksAloud()) ttsManager.speak(response.finalAnswer)
+            if (family.profile != ProfileType.CHILD) _history.value = (listOf(response) + _history.value).take(16)
             publishToPhones(fromUser = false, text = response.finalAnswer)
             response
         } catch (e: Exception) {
@@ -420,7 +710,9 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
                     if (text == null) CommandResult(false, "Яриаг таньж чадсангүй. Дахин оролдоно уу.")
                     else runPhonePrompt(text)
                 }
-                is CompanionCommand.Key -> when (command.key) {
+                is CompanionCommand.Key -> if (family.policy().timeUp && command.key != RemoteKey.VOLUME_DOWN) {
+                    CommandResult(false, ContentPolicy.TIME_UP)
+                } else when (command.key) {
                     RemoteKey.VOLUME_UP -> {
                         adjustVolume(10)
                         CommandResult(true, "Дуу ${_volumeLevel.value}%")
@@ -438,7 +730,9 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
                         CommandResult(true, "ТВ сонсож байна.")
                     }
                 }
-                is CompanionCommand.OpenYouTube -> openYouTube(command.target, device)
+                is CompanionCommand.OpenYouTube ->
+                    if (ContentPolicy.allowsPhoneLinks(family.policy())) openYouTube(command.target, device)
+                    else CommandResult(false, ContentPolicy.NOT_FOR_CHILD)
             }
         }
 
@@ -475,6 +769,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
         for (outcome in response.outcomes) {
             if (!outcome.succeeded) continue
             when (outcome.action.type) {
+                AssistantActionType.OPEN_APP -> family.recordFavorite(FavoriteKind.APP, outcome.action.parameter)
+                AssistantActionType.PLAY_YOUTUBE -> family.recordFavorite(FavoriteKind.YOUTUBE, outcome.action.query)
                 AssistantActionType.SET_VOLUME,
                 AssistantActionType.STEP_VOLUME,
                 AssistantActionType.UNMUTE_VOLUME -> _volumeLevel.value = actionExecutor.getCurrentVolumePercent()
@@ -489,6 +785,8 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun adjustVolume(deltaPercent: Int) {
+        // When the child's time is up the sound stays off until a parent adds time.
+        if (deltaPercent > 0 && family.policy().timeUp) return
         val newVol = (actionExecutor.getCurrentVolumePercent() + deltaPercent).coerceIn(0, 100)
         actionExecutor.setVolume(newVol)
         _volumeLevel.value = actionExecutor.getCurrentVolumePercent()
@@ -496,6 +794,7 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleMute() {
         val mute = !actionExecutor.isMuted() && _volumeLevel.value > 0
+        if (!mute && family.policy().timeUp) return
         actionExecutor.setMuted(mute)
         _volumeLevel.value = if (mute) 0 else actionExecutor.getCurrentVolumePercent()
     }
@@ -521,6 +820,9 @@ class TvAssistantViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val TAG = "TvViewModel"
+        /** Tabs the child profile opens only with the parent PIN. */
+        val PARENT_TABS = setOf(TvNavTab.SETTINGS, TvNavTab.PHONE, TvNavTab.FAMILY)
+        private const val PARENT_UNLOCK_MS = 5 * 60_000L
         const val PREFS = "tv_assistant_prefs"
         private const val KEY_LANGUAGE = "speech_language"
         private const val KEY_DEEP = "force_deep_thinking"

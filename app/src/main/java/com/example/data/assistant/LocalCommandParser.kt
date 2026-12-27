@@ -26,9 +26,13 @@ object LocalCommandParser {
     private val openWords = setOf("нээ", "нээгээрэй", "нээх", "асаа", "open", "launch", "start")
     private val sleepVerbs = listOf("унтраа", "хаа", "хаах", "унтр")
 
+    private val briefPhrases = listOf("өглөөний товч", "өнөөдрийн товч", "товч мэдээ", "morning brief")
+
     fun parse(text: String): AssistantAction? {
         val words = tokenize(text)
         if (words.isEmpty() || words.size > MAX_WORDS) return null
+        val joined = words.joinToString(" ")
+        if (briefPhrases.any { joined.contains(it) }) return AssistantAction(AssistantActionType.SHOW_BRIEF, "Өглөөний товч")
         parseSleepTimer(words)?.let { return it }
         parseOpenApp(words)?.let { return it }
         if (words.any { it in mediaWords }) return null

@@ -17,8 +17,8 @@ data class CompanionUiState(
 )
 
 /** SharedPreferences-backed [KeyValueStore]. */
-class PrefsStore(context: Context) : KeyValueStore {
-    private val prefs = context.getSharedPreferences("tv_companion", Context.MODE_PRIVATE)
+class PrefsStore(context: Context, name: String = "tv_companion") : KeyValueStore {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     override fun get(key: String): String? = prefs.getString(key, null)
     override fun put(key: String, value: String?) {
         prefs.edit().putString(key, value).apply()

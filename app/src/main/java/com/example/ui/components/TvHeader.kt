@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Mic
@@ -75,6 +76,7 @@ fun TvHeader(
     onMicClick: () -> Unit,
     isBackgroundActive: Boolean = false,
     isCompact: Boolean = false,
+    profileLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     var currentTime by remember { mutableStateOf("") }
@@ -316,11 +318,13 @@ fun TvHeader(
                         TvNavTab.PHONE -> Icons.Default.QrCode
                         TvNavTab.QUICK_ACTIONS -> Icons.Default.Bolt
                         TvNavTab.AMBIENT -> Icons.Default.Bedtime
+                        TvNavTab.FAMILY -> Icons.Default.FamilyRestroom
                         TvNavTab.SETTINGS -> Icons.Default.Settings
                     }
 
                     TvNavTabPill(
-                        title = tab.title,
+                        // The family tab shows who is using the TV now.
+                        title = if (tab == TvNavTab.FAMILY && profileLabel != null) "${tab.title}: $profileLabel" else tab.title,
                         icon = icon,
                         isSelected = isSelected,
                         onClick = { onTabSelected(tab) }
@@ -395,6 +399,7 @@ fun TvBottomNavigationBar(
             TvNavTab.ASSISTANT to Icons.Default.Mic,
             TvNavTab.WEATHER to Icons.Default.Cloud,
             TvNavTab.PHONE to Icons.Default.QrCode,
+            TvNavTab.FAMILY to Icons.Default.FamilyRestroom,
             TvNavTab.SETTINGS to Icons.Default.Settings
         )
 

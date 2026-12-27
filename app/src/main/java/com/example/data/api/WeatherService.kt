@@ -50,6 +50,16 @@ object WeatherService {
         return knownPlaces.firstOrNull { (_, names) -> names.any { q == it || q.startsWith("$it ") } }?.first
     }
 
+    /** Coordinates of a city (known Mongolian cities first, then the geocoder). Null when not found. */
+    suspend fun locate(city: String): Place? = withContext(Dispatchers.IO) {
+        val clean = city.trim().ifBlank { "Улаанбаатар" }
+        try {
+            findKnownPlace(clean) ?: geocode(clean)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     suspend fun fetchWeather(city: String): WeatherResult = withContext(Dispatchers.IO) {
         val cleanCity = city.trim().ifBlank { "Улаанбаатар" }
         try {

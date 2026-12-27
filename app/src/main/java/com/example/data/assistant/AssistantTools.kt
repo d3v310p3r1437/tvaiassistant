@@ -16,6 +16,9 @@ object AssistantTools {
     const val GET_WEATHER = "get_weather"
     const val PLAY_CHANNEL = "play_channel"
     const val SET_SLEEP_TIMER = "set_sleep_timer"
+    const val SET_REMINDER = "set_reminder"
+    const val MORNING_BRIEF = "morning_brief"
+    const val CLEAR_HISTORY = "clear_history"
 
     // Parameter names
     const val P_LEVEL = "level"
@@ -26,11 +29,17 @@ object AssistantTools {
     const val P_CITY = "city"
     const val P_CHANNEL = "channel"
     const val P_MINUTES = "minutes"
+    const val P_TEXT = "text"
+    const val P_TIME = "time"
+    const val P_DAY = "day"
 
     const val DIRECTION_UP = "up"
     const val DIRECTION_DOWN = "down"
 
-    val ALL = listOf(SET_VOLUME, MUTE, OPEN_APP, PLAY_YOUTUBE, GET_WEATHER, PLAY_CHANNEL, SET_SLEEP_TIMER)
+    val ALL = listOf(
+        SET_VOLUME, MUTE, OPEN_APP, PLAY_YOUTUBE, GET_WEATHER, PLAY_CHANNEL, SET_SLEEP_TIMER,
+        SET_REMINDER, MORNING_BRIEF, CLEAR_HISTORY
+    )
 
     /** Volume change used for "louder" / "quieter" when no level is given. */
     const val VOLUME_STEP_PERCENT = 10
@@ -93,6 +102,20 @@ object ToolCallMapper {
                 }
                 action(AssistantActionType.SET_SLEEP_TIMER, "Унтах цаг", numericValue = minutes)
             }
+            AssistantTools.SET_REMINDER -> {
+                val text = args[AssistantTools.P_TEXT]?.take(120)
+                    ?: return ToolMapping.Invalid("Юуг сануулах вэ?")
+                val clock = com.example.family.parseClock(args[AssistantTools.P_TIME])
+                    ?: return ToolMapping.Invalid("Хэдэн цагт сануулах вэ?")
+                val day = com.example.family.ReminderDay.parse(args[AssistantTools.P_DAY])
+                    ?: return ToolMapping.Invalid("Өнөөдөр, маргааш уу, эсвэл өдөр бүр үү?")
+                action(
+                    AssistantActionType.SET_REMINDER, "Сануулга",
+                    query = text, parameter = "${day.word}|%02d:%02d".format(clock.first, clock.second)
+                )
+            }
+            AssistantTools.MORNING_BRIEF -> action(AssistantActionType.SHOW_BRIEF, "Өглөөний товч")
+            AssistantTools.CLEAR_HISTORY -> action(AssistantActionType.CLEAR_HISTORY, "Түүх устгах")
             else -> ToolMapping.Invalid("Уучлаарай, энэ үйлдлийг би хийж чадахгүй.")
         }
     }

@@ -61,6 +61,8 @@ import java.util.Locale
 @Composable
 fun AmbientArtScreen(
     weatherInfo: WeatherInfo?,
+    photo: com.example.data.api.DailyPhoto? = null,
+    airQuality: com.example.data.api.AirQuality? = null,
     sleepTimerMinutes: Int?,
     onExitAmbient: () -> Unit,
     modifier: Modifier = Modifier
@@ -104,6 +106,17 @@ fun AmbientArtScreen(
             )
             .padding(32.dp)
     ) {
+        // Today's photo from Wikimedia Commons, darkened so the clock stays readable.
+        photo?.let { p ->
+            coil.compose.AsyncImage(
+                model = p.imageUrl,
+                contentDescription = p.title,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.matchParentSize().clip(RoundedCornerShape(20.dp))
+            )
+            Box(modifier = Modifier.matchParentSize().background(Color(0x8C000000)))
+        }
+
         // Subtle ambient glowing orb in background
         Box(
             modifier = Modifier
@@ -243,6 +256,21 @@ fun AmbientArtScreen(
                     )
                 }
             }
+            airQuality?.let { a ->
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Агаарын чанар: AQI ${a.usAqi} (${com.example.data.api.AirQualityService.category(a.usAqi)})" +
+                        (a.pm25?.let { " • PM2.5 ${"%.0f".format(it)} мкг/м³" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Text(
+                    text = com.example.data.api.AirQualityService.ATTRIBUTION,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8)
+                )
+            }
         }
 
         // Bottom Inspiring Gemini Fact / Living Room Thought
@@ -264,7 +292,8 @@ fun AmbientArtScreen(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "\"Амралт бол дараагийн их бүтээлийн эхлэл юм. ТВ-ийн алсын удирдлагын товч эсвэл дуу хоолойгоороо хүссэн цагтаа тушаал өгч болно.\"",
+                    text = photo?.let { "Зураг: ${it.title} — ${it.artist}, ${it.license} (Wikimedia Commons)" }
+                        ?: "\"Амралт бол дараагийн их бүтээлийн эхлэл юм. ТВ-ийн алсын удирдлагын товч эсвэл дуу хоолойгоороо хүссэн цагтаа тушаал өгч болно.\"",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFCBD5E1),
                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic

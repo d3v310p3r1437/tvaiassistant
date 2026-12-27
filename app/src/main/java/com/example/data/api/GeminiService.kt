@@ -63,6 +63,9 @@ object GeminiService {
 - Цаг агаар: get_weather. Хот хэлээгүй бол city-д "Улаанбаатар" гэж өг.
 - ТВ суваг үзэх: play_channel.
 - Тодорхой хугацааны дараа дуу хаах (унтах цаг): set_sleep_timer. 0 минут бол цуцлах.
+- Сануулга тавих: set_reminder. Цагийг 24 цагийн хэлбэрээр өг.
+- "Өглөөний товч", "өнөөдрийн мэдээ товчоор" гэвэл: morning_brief.
+- Түүх, дуртай зүйлсээ устгахыг тодорхой хүсвэл л: clear_history.
 
 Тушаал тодорхойгүй, эсвэл нэг үгээр хоёр утгатай бол (жишээ нь "дуу" нь дууны түвшин ч, дуу хөгжим ч байж болно) функц дуудахгүйгээр нэг богино тодруулах асуулт асуу.
 Чи ТВ унтраах, асаах, HDMI оролт солих, бусад аппын дотор удирдах боломжгүй. Ийм хүсэлтэд "чадахгүй" гэж шударга хэл.
@@ -121,11 +124,38 @@ object GeminiService {
             AssistantTools.SET_SLEEP_TIMER,
             "Заасан минутын дараа ТВ-ийн дууг хааж дэлгэцийг амрах горимд оруулна. 0 бол цуцална.",
             mapOf(AssistantTools.P_MINUTES to Schema.integer("Минут, 0-${AssistantTools.MAX_SLEEP_MINUTES}"))
+        ),
+        FunctionDeclaration(
+            AssistantTools.SET_REMINDER,
+            "Заасан цагт ТВ дээр сануулга өгнө (жишээ нь \"маргааш 8 цагт эм уухыг сануул\").",
+            mapOf(
+                AssistantTools.P_TEXT to Schema.string("Юуг сануулах, богино өгүүлбэр"),
+                AssistantTools.P_TIME to Schema.string("Цаг 24 цагийн хэлбэрээр, жишээ нь 08:30 эсвэл 20:00"),
+                AssistantTools.P_DAY to Schema.enumeration(listOf("today", "tomorrow", "daily"), "Өнөөдөр, маргааш, эсвэл өдөр бүр")
+            ),
+            optionalParameters = listOf(AssistantTools.P_DAY)
+        ),
+        FunctionDeclaration(
+            AssistantTools.MORNING_BRIEF,
+            "Өнөөдрийн товч: огноо, цаг агаар, агаарын бохирдол, өнөөдрийн сануулга.",
+            emptyMap()
+        ),
+        FunctionDeclaration(
+            AssistantTools.CLEAR_HISTORY,
+            "Хэрэглэгч түүх, дуртай зүйлсээ устгахыг тодорхой хүссэн үед л дуудна.",
+            emptyMap()
         )
     )
 
-    private fun model(modelName: String): GenerativeModel = synchronized(models) {
-        models.getOrPut(modelName) {
+    /** Added to the instructions while the child profile is on. */
+    private const val CHILD_PROMPT = """
+Одоо хүүхэд ярьж байна. Энгийн, эелдэг, богино хариул. Насанд хүрэгчдийн, айдас төрүүлэх, хүчирхийлэл,
+аюултай зүйлийн талаар дэлгэрэнгүй бүү ярь; ийм асуултад "Энэ талаар эцэг эхээсээ асуугаарай" гэж хэл.
+Хувийн мэдээлэл (хаяг, утас, сургууль) бүү асуу. Апп, видеог зөвхөн функцээр нээ.
+"""
+
+    private fun model(modelName: String, child: Boolean = false): GenerativeModel = synchronized(models) {
+        models.getOrPut(if (child) "$modelName/child" else modelName) {
             val deep = modelName == ModelRouter.MODEL_DEEP
             Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
                 modelName = modelName,
@@ -136,7 +166,9 @@ object GeminiService {
                     }
                 },
                 tools = tools,
-                systemInstruction = content { text(SYSTEM_PROMPT.trimIndent()) }
+                systemInstruction = content {
+                    text(if (child) SYSTEM_PROMPT.trimIndent() + "\n\n" + CHILD_PROMPT.trimIndent() else SYSTEM_PROMPT.trimIndent())
+                }
             )
         }
     }
@@ -145,7 +177,8 @@ object GeminiService {
         context: Context,
         prompt: String,
         deep: Boolean,
-        history: List<ChatTurn>
+        history: List<ChatTurn>,
+        child: Boolean = false
     ): BrainResult {
         if (!isConfigured(context)) return BrainResult.NotConfigured
         val modelName = ModelRouter.modelFor(deep)
@@ -154,7 +187,7 @@ object GeminiService {
                 content(if (turn.fromUser) "user" else "model") { text(turn.text) }
             } + content("user") { text(prompt) }
 
-            val response = model(modelName).generateContent(contents)
+            val response = model(modelName, child).generateContent(contents)
             val calls = response.functionCalls.map { ToolCall(it.name, flattenArgs(it.args)) }
             BrainResult.Reply(
                 text = response.text?.trim().orEmpty(),

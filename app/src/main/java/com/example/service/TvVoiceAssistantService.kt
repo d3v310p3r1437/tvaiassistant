@@ -60,10 +60,17 @@ class TvVoiceAssistantService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        actionExecutor = TvActionExecutor(this)
+        // The child profile's limits apply in hands-free mode too (settings are re-read for each command).
+        val family = com.example.family.FamilyManager(this)
+        actionExecutor = TvActionExecutor(this, policy = {
+            family.refresh()
+            family.policy()
+        })
         ttsManager = TextToSpeechManager(this, serviceScope)
         speechManager = SpeechManager(this, serviceScope) { ttsManager.isSpeaking.value }
-        engine = AssistantEngine(this) { action, canStart -> actionExecutor.execute(action, canStart) }
+        engine = AssistantEngine(this, isChild = { family.profile == com.example.family.ProfileType.CHILD }) { action, canStart ->
+            actionExecutor.execute(action, canStart)
+        }
         speechManager.preferGeminiTranscription =
             getSharedPreferences("tv_assistant_prefs", MODE_PRIVATE).getBoolean("prefer_gemini_transcription", false)
         speechManager.onResultListener = { text ->

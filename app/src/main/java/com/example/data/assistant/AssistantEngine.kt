@@ -19,7 +19,9 @@ typealias Brain = suspend (prompt: String, deep: Boolean, history: List<ChatTurn
  */
 class AssistantEngine(
     private val context: Context,
-    private val brain: Brain = { prompt, deep, history -> GeminiService.ask(context, prompt, deep, history) },
+    /** True while the child profile is on: child-safe instructions, fast mode, no history kept. */
+    private val isChild: () -> Boolean = { false },
+    private val brain: Brain = { prompt, deep, history -> GeminiService.ask(context, prompt, deep, history, child = isChild()) },
     private val runAction: suspend (AssistantAction, Boolean) -> ActionOutcome
 ) {
 
@@ -28,7 +30,9 @@ class AssistantEngine(
     fun clearHistory() = synchronized(history) { history.clear() }
 
     suspend fun process(prompt: String, forceDeep: Boolean, canStartActivities: Boolean): AiThinkingResponse {
-        val deep = ModelRouter.needsDeepThinking(prompt, forceDeep)
+        val child = isChild()
+        val deep = !child && ModelRouter.needsDeepThinking(prompt, forceDeep)
+        if (child) clearHistory()
         val pastTurns = synchronized(history) { history.toList() }
 
         val response = when (val result = brain(prompt, deep, pastTurns)) {
@@ -41,6 +45,7 @@ class AssistantEngine(
             is BrainResult.Failed -> offline(prompt, result.userMessage, canStartActivities)
         }
 
+        if (child) return response
         synchronized(history) {
             history.addLast(ChatTurn(fromUser = true, text = prompt))
             history.addLast(ChatTurn(fromUser = false, text = response.finalAnswer))

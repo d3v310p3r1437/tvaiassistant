@@ -16,6 +16,12 @@ import com.example.data.model.ActionOutcome
 import com.example.data.model.AssistantAction
 import com.example.data.model.AssistantActionType
 import com.example.data.model.WeatherInfo
+import com.example.family.ContentPolicy
+import com.example.family.FamilyActions
+import com.example.family.PolicyContext
+import com.example.family.PolicyDecision
+import com.example.family.ReminderDay
+import com.example.family.parseClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +43,12 @@ import java.net.URLEncoder
  * @param canStartActivities whether the assistant screen is in the foreground. Android does not let
  * an app open other apps from the background, so YouTube and app launches need the screen open.
  */
-class TvActionExecutor(private val context: Context) {
+class TvActionExecutor(
+    private val context: Context,
+    /** The current profile; the child profile's limits are applied to every action here. */
+    private val policy: () -> PolicyContext = { PolicyContext.ADULT },
+    private val family: FamilyActions? = null
+) {
     private val TAG = "TvActionExecutor"
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -47,7 +58,22 @@ class TvActionExecutor(private val context: Context) {
 
     suspend fun execute(action: AssistantAction, canStartActivities: Boolean): ActionOutcome =
         try {
-            when (action.type) {
+            when (val decision = ContentPolicy.check(action, policy())) {
+                is PolicyDecision.Deny -> fail(action, decision.message)
+                is PolicyDecision.OnlyApps ->
+                    if (!canStartActivities) needsScreen(action) else openApp(action, decision.packages)
+                PolicyDecision.KidsYouTube ->
+                    if (!canStartActivities) needsScreen(action) else openKidsYouTube(action)
+                PolicyDecision.Allow -> run(action, canStartActivities)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error executing action: ${action.type}", e)
+            fail(action, "Үйлдлийг гүйцэтгэхэд алдаа гарлаа.")
+        }
+
+    private suspend fun run(action: AssistantAction, canStartActivities: Boolean): ActionOutcome {
+        val f = family
+        return when (action.type) {
                 AssistantActionType.SET_VOLUME -> {
                     val percent = (action.numericValue ?: 50).coerceIn(0, 100)
                     if (setVolume(percent)) ok(action, "Дууг $percent хувь болголоо.")
@@ -83,11 +109,21 @@ class TvActionExecutor(private val context: Context) {
                         ok(action, "$minutes минутын дараа дууг хааж, дэлгэцийг амрах горимд оруулна. ТВ-ийг өөрөө унтрааж чадахгүй.")
                     }
                 }
+                AssistantActionType.SET_REMINDER -> {
+                    val day = ReminderDay.parse(action.parameter.substringBefore('|'))
+                    val clock = parseClock(action.parameter.substringAfter('|'))
+                    when {
+                        f == null -> fail(action, "Сануулга энд ажиллахгүй.")
+                        day == null || clock == null -> fail(action, "Сануулгын цагийг ойлгосонгүй.")
+                        else -> ok(action, f.addReminder(action.query, clock.first, clock.second, day))
+                    }
+                }
+                AssistantActionType.SHOW_BRIEF ->
+                    if (f == null) fail(action, "Өглөөний товч энд ажиллахгүй.") else ok(action, f.morningBrief())
+                AssistantActionType.CLEAR_HISTORY ->
+                    if (f == null) fail(action, "Түүх энд хадгалагддаггүй.") else ok(action, f.clearHistory())
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error executing action: ${action.type}", e)
-            fail(action, "Үйлдлийг гүйцэтгэхэд алдаа гарлаа.")
-        }
+    }
 
     private fun ok(action: AssistantAction, message: String) = ActionOutcome(action, message, true)
     private fun fail(action: AssistantAction, message: String) = ActionOutcome(action, message, false)
@@ -126,9 +162,26 @@ class TvActionExecutor(private val context: Context) {
         return fail(action, "Энэ ТВ дээр YouTube апп эсвэл хөтөч олдсонгүй.")
     }
 
-    private fun openApp(action: AssistantAction): ActionOutcome {
+    /** YouTube Kids instead of YouTube for the child profile; it cannot be told what to search for. */
+    private fun openKidsYouTube(action: AssistantAction): ActionOutcome {
         val pm = context.packageManager
-        val apps = launchableApps()
+        for (pkg in ContentPolicy.KIDS_YOUTUBE_PACKAGES) {
+            val intent = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: continue
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return ok(action, "Хүүхдийн профайлд YouTube Kids-ийг нээлээ. \"${action.query}\"-г тэндээс хайгаарай.")
+        }
+        return fail(action, "Хүүхдийн профайлд энгийн YouTube нээхгүй. YouTube Kids суулгавал түүнийг нээж өгнө.")
+    }
+
+    private fun openApp(action: AssistantAction, onlyPackages: Set<String>? = null): ActionOutcome {
+        val pm = context.packageManager
+        val all = launchableApps()
+        val apps = if (onlyPackages == null) all else all.filter { it.packageName in onlyPackages }
+        if (onlyPackages != null && AppMatcher.match(action.parameter, apps) == AppMatch.NotFound &&
+            AppMatcher.match(action.parameter, all) != AppMatch.NotFound
+        ) {
+            return fail(action, "Энэ аппыг хүүхдийн профайлд нээх зөвшөөрөлгүй. Эцэг эх нь \"Гэр бүл\" цэснээс зөвшөөрч болно.")
+        }
         return when (val match = AppMatcher.match(action.parameter, apps)) {
             is AppMatch.Found -> {
                 val intent = pm.getLeanbackLaunchIntentForPackage(match.app.packageName)
@@ -146,6 +199,9 @@ class TvActionExecutor(private val context: Context) {
             AppMatch.NotFound -> fail(action, "\"${action.parameter}\" нэртэй апп энэ ТВ дээр олдсонгүй.")
         }
     }
+
+    /** Apps that can be opened on this TV, for the child profile's allow list. */
+    fun installedApps(): List<InstalledApp> = launchableApps().sortedBy { it.label.lowercase() }
 
     private fun launchableApps(): List<InstalledApp> {
         val pm = context.packageManager
