@@ -14,6 +14,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -61,6 +63,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Reminders show as notifications only with this permission (Android 13+).
+                val notificationLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { viewModel.notificationPermissionAsked() }
+                val wantsNotifications by viewModel.notificationPermissionWanted.collectAsState()
+                LaunchedEffect(wantsNotifications) {
+                    if (!wantsNotifications) return@LaunchedEffect
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                            this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.notificationPermissionAsked()
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = TvBackground
@@ -98,6 +117,7 @@ class MainActivity : ComponentActivity() {
         viewModel.isScreenVisible = true
         // Phones can reach the TV only while the assistant is on screen.
         viewModel.startCompanion()
+        viewModel.onScreenShown()
     }
 
     override fun onStop() {
@@ -121,6 +141,7 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_VOLUME_UP -> {
+                    // Ignored in the child profile once its time is up (the view model checks).
                     viewModel.adjustVolume(5)
                     return true
                 }

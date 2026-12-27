@@ -20,7 +20,10 @@ enum class AssistantActionType {
     UNMUTE_VOLUME,
     OPEN_APP,
     CHANGE_CHANNEL,
-    SET_SLEEP_TIMER
+    SET_SLEEP_TIMER,
+    SET_REMINDER,
+    SHOW_BRIEF,
+    CLEAR_HISTORY
 }
 
 data class AssistantAction(

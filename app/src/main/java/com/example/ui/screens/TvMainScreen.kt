@@ -143,6 +143,17 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
         viewModel.setTab(TvNavTab.ASSISTANT)
     }
 
+    val familyState by viewModel.familyUi.collectAsState()
+    val pinPrompt by viewModel.pinPrompt.collectAsState()
+    val banner by viewModel.banner.collectAsState()
+    val fontScale by viewModel.fontScale.collectAsState()
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+
+    // The elder profile gets larger text everywhere.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides
+            androidx.compose.ui.unit.Density(baseDensity.density, baseDensity.fontScale * fontScale)
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxWidth < 700.dp
 
@@ -174,8 +185,23 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                         if (isListening) viewModel.stopListening() else viewModel.startListening()
                     },
                     isBackgroundActive = isBackgroundRunning,
-                    isCompact = isCompact
+                    isCompact = isCompact,
+                    profileLabel = familyState.profile.label
                 )
+
+                banner?.let { text ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                            .background(com.example.ui.theme.ThinkingGold.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        com.example.ui.components.Chip("Ойлголоо", selected = false, onClick = { viewModel.dismissBanner() })
+                    }
+                }
 
                 // Dynamic Main Body
                 Box(
@@ -248,8 +274,36 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                         TvNavTab.AMBIENT -> {
                             AmbientArtScreen(
                                 weatherInfo = weatherInfo,
+                                photo = viewModel.dailyPhoto.collectAsState().value,
+                                airQuality = viewModel.airQuality.collectAsState().value,
                                 sleepTimerMinutes = viewModel.sleepTimerMinutes.collectAsState().value,
                                 onExitAmbient = { viewModel.setTab(TvNavTab.ASSISTANT) }
+                            )
+                        }
+
+                        TvNavTab.FAMILY -> {
+                            val apps = remember { viewModel.installedApps() }
+                            com.example.ui.components.FamilyScreen(
+                                state = familyState,
+                                installedApps = apps,
+                                onSelectProfile = { viewModel.selectProfile(it) },
+                                onPlayBrief = {
+                                    viewModel.setTab(TvNavTab.ASSISTANT)
+                                    viewModel.playMorningBrief()
+                                },
+                                onSetAutoBrief = { viewModel.setAutoBrief(it) },
+                                onSetAmbientPhotos = { viewModel.setAmbientPhotos(it) },
+                                onSetLimit = { viewModel.setChildLimit(it) },
+                                onSetAppAllowed = { pkg, allowed -> viewModel.setChildAppAllowed(pkg, allowed) },
+                                onSetPin = { newPin, current -> viewModel.setParentPin(newPin, current) },
+                                onClearPin = { viewModel.clearParentPin(it) },
+                                onRunFavorite = {
+                                    viewModel.setTab(TvNavTab.ASSISTANT)
+                                    viewModel.runFavorite(it)
+                                },
+                                onRemoveFavorite = { viewModel.removeFavorite(it) },
+                                onClearFavorites = { viewModel.clearFavorites() },
+                                onRemoveReminder = { viewModel.removeReminder(it) }
                             )
                         }
 
@@ -284,6 +338,21 @@ fun TvMainScreen(viewModel: TvAssistantViewModel) {
                 }
             }
         }
+
+        if (familyState.timeUp) {
+            com.example.ui.components.TimeUpOverlay(
+                onAddMinutes = { viewModel.addChildMinutes(it) },
+                onSwitchToAdult = { viewModel.selectProfile(com.example.family.ProfileType.ADULT) }
+            )
+        }
+        pinPrompt?.let { prompt ->
+            com.example.ui.components.PinPromptOverlay(
+                prompt = prompt,
+                onSubmit = { viewModel.submitPin(it) },
+                onCancel = { viewModel.cancelPin() }
+            )
+        }
+    }
     }
 }
 
