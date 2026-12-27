@@ -6,7 +6,7 @@ import com.example.companion.KeyValueStore
 import com.example.companion.PairedDevice
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,6 +67,8 @@ private class FakeBackend : RelayBackend {
 
 private fun phone(id: String, at: Long = 1) = PairedDevice(id, "Утас $id", at, "")
 
+// The manager runs in backgroundScope (its inbox loop never ends), and advanceUntilIdle() skips
+// background work, so the tests step it with runCurrent(); nothing here uses delays.
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -91,7 +93,7 @@ class RelayManagerTest {
     fun withoutFirebaseItSaysSoAndDoesNothing() = runTest {
         val m = manager(cfg = null)
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(RelayStatus.UNAVAILABLE, m.ui.value.status)
         assertEquals(null, backend.online)
     }
@@ -100,7 +102,7 @@ class RelayManagerTest {
     fun startClaimsAnIdGoesOnlineAndShowsACode() = runTest {
         val m = manager()
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         val tv = store.map["relay.tv"]!!
         assertEquals("tv-uid", backend.owners[tv])
         assertEquals(true, backend.online)
@@ -109,7 +111,7 @@ class RelayManagerTest {
         assertEquals(backend.now + RelayProtocol.CODE_TTL_MS, expiresAt)
         assertTrue(m.ui.value.pairingUrl!!.startsWith("https://tv-helper-123.web.app/#tv=$tv&c=$code&db="))
         m.stop()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(false, backend.online)
         assertEquals(RelayStatus.OFF, m.ui.value.status)
         assertEquals(null, m.ui.value.pairingUrl)
@@ -117,12 +119,12 @@ class RelayManagerTest {
 
     @Test
     fun keepsItsIdAcrossRestartsButNotAcrossSignIns() = runTest {
-        manager().apply { start(); advanceUntilIdle(); stop() }
+        manager().apply { start(); runCurrent(); stop() }
         val first = store.map["relay.tv"]
-        manager().apply { start(); advanceUntilIdle(); stop() }
+        manager().apply { start(); runCurrent(); stop() }
         assertEquals(first, store.map["relay.tv"])
         backend.uid = "new-uid"
-        manager().apply { start(); advanceUntilIdle(); stop() }
+        manager().apply { start(); runCurrent(); stop() }
         assertNotEquals(first, store.map["relay.tv"])
     }
 
@@ -131,7 +133,7 @@ class RelayManagerTest {
         store.put("relay.uid", "tv-uid")
         store.put("relay.tv", "taken-id-0000000000000000")
         backend.owners["taken-id-0000000000000000"] = "someone-else"
-        manager().apply { start(); advanceUntilIdle() }
+        manager().apply { start(); runCurrent() }
         assertNotEquals("taken-id-0000000000000000", store.map["relay.tv"])
     }
 
@@ -139,13 +141,13 @@ class RelayManagerTest {
     fun aNewPhoneUsesUpTheCode() = runTest {
         val m = manager()
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         val firstCode = backend.pairing!!.first
         backend.phonesCallback!!(listOf(phone("a")))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(firstCode, backend.pairing!!.first) // the first snapshot is what was there before
         backend.phonesCallback!!(listOf(phone("a"), phone("b", 2)))
-        advanceUntilIdle()
+        runCurrent()
         assertNotEquals(firstCode, backend.pairing!!.first)
         assertEquals(listOf("a", "b"), m.ui.value.phones.map { it.id })
     }
@@ -154,9 +156,9 @@ class RelayManagerTest {
     fun tooManyPhonesRemovesTheNewest() = runTest {
         val m = manager()
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         backend.phonesCallback!!((1..10).map { phone("p$it", it.toLong()) })
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(listOf("p9", "p10"), backend.removed)
     }
 
@@ -164,17 +166,17 @@ class RelayManagerTest {
     fun runsAPairedPhonesCommandAndAnswers() = runTest {
         val m = manager()
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         backend.phonesCallback!!(listOf(phone("a")))
         backend.inboxCallback!!("k1", mapOf("from" to "a", "type" to "key", "value" to "VOLUME_UP", "createdAt" to backend.now))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(listOf("k1"), backend.deleted)
         assertEquals("a", commands.single().first)
         assertEquals(listOf(false to "Болсон"), backend.outbox)
 
         result = CommandResult(true, "хариулт", alreadyPublished = true)
         backend.inboxCallback!!("k2", mapOf("from" to "a", "type" to "text", "value" to "сайн уу", "createdAt" to backend.now))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(1, backend.outbox.size) // the answer was already in the conversation
     }
 
@@ -182,12 +184,12 @@ class RelayManagerTest {
     fun ignoresStrangersBadMessagesAndSaysWhenACommandIsOld() = runTest {
         val m = manager()
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         backend.phonesCallback!!(listOf(phone("a")))
         backend.inboxCallback!!("k1", mapOf("from" to "stranger", "type" to "text", "value" to "x", "createdAt" to backend.now))
         backend.inboxCallback!!("k2", mapOf("from" to "a", "type" to "shell", "value" to "x", "createdAt" to backend.now))
         backend.inboxCallback!!("k3", mapOf("from" to "a", "type" to "text", "value" to "x", "createdAt" to backend.now - RelayProtocol.STALE_MS - 1))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(listOf("k1", "k2", "k3"), backend.deleted)
         assertTrue(commands.isEmpty())
         assertEquals(listOf(false to RelayManager.STALE_MESSAGE), backend.outbox)
@@ -198,12 +200,12 @@ class RelayManagerTest {
         val m = manager()
         m.publish(false, "before")
         m.start()
-        advanceUntilIdle()
+        runCurrent()
         m.publish(true, "асуулт")
-        advanceUntilIdle()
+        runCurrent()
         m.stop()
         m.publish(false, "after")
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(listOf(true to "асуулт"), backend.outbox)
         assertFalse(backend.outbox.any { it.second == "after" })
     }
