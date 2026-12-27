@@ -10,6 +10,8 @@ sealed interface CompanionCommand {
     data class Text(val text: String) : CompanionCommand
     data class Key(val key: RemoteKey) : CompanionCommand
     data class OpenYouTube(val target: YouTubeTarget) : CompanionCommand
+    /** A spoken command recorded on the phone (16-bit mono WAV); only the internet relay sends it. */
+    class Audio(val wav: ByteArray) : CompanionCommand
 }
 
 /** A YouTube link the TV can open in the YouTube app. */

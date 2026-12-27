@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b12">
+  <title>ТВ туслах</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>ТВ туслах</h1>
+    <p id="status" class="muted" role="status">Холбогдож байна...</p>
+  </header>
+
+  <section id="unpaired" hidden>
+    <p>Энэ утас ТВ-тэй холбогдоогүй байна. ТВ дээрх "Утас холбох" → "Интернэтээр" хэсгийн QR кодыг утасныхаа камераар уншуулна уу.</p>
+  </section>
+
+  <main id="paired" hidden>
+    <section>
+      <button id="mic" class="mic" type="button">Утасны микрофоноор хэлэх</button>
+      <p class="hint">Дараад ярина, дуусаад дахин дарна. Нэг удаад 20 секунд хүртэл.</p>
+    </section>
+
+    <section class="remote" aria-label="Пульт">
+      <button data-key="VOLUME_DOWN" aria-label="Дуу намсгах">−</button>
+      <button data-key="MUTE">Дуу хаах</button>
+      <button data-key="VOLUME_UP" aria-label="Дуу чангалах">+</button>
+      <button data-key="LISTEN" class="wide">ТВ-ийн микрофоныг асаах</button>
+    </section>
+
+    <form id="textForm">
+      <label for="text">Тушаал эсвэл асуулт</label>
+      <div class="row">
+        <input id="text" autocomplete="off" maxlength="500" placeholder="Жишээ: дууг 30 болго">
+        <button type="submit">Илгээх</button>
+      </div>
+    </form>
+
+    <form id="linkForm">
+      <label for="link">YouTube холбоос</label>
+      <div class="row">
+        <input id="link" type="url" autocomplete="off" maxlength="500" placeholder="https://youtu.be/...">
+        <button type="submit">ТВ дээр нээх</button>
+      </div>
+    </form>
+
+    <section>
+      <h2>Яриа</h2>
+      <ol id="log"></ol>
+    </section>
+
+    <button id="forget" class="danger" type="button">Энэ утсыг ТВ-ээс салгах</button>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+name: Deploy phone page and database rules to Firebase
+
+# Run by hand: Actions → "Deploy phone page and database rules to Firebase" → Run workflow.
+# Needs two repository secrets (see README): GOOGLE_SERVICES_JSON (for the project id) and
+# FIREBASE_SERVICE_ACCOUNT (a service account key). Neither is ever printed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: firebase
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: firebase/package-lock.json
+
+      - name: Check secrets
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          missing=""
+          [ -n "$GOOGLE_SERVICES_JSON" ] || missing="$missing GOOGLE_SERVICES_JSON"
+          [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || missing="$missing FIREBASE_SERVICE_ACCOUNT"
+          if [ -n "$missing" ]; then
+            echo "::error title=Deploy::Missing repository secret(s):$missing (see README)"
+            exit 1
+          fi
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test and build the phone page
+        run: |
+          npm test
+          npm run build
+
+      - name: Deploy
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
+          trap 'rm -f "$key"' EXIT
+          project=$(printf '%s' "$GOOGLE_SERVICES_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["project_info"]["project_id"])')
+          echo "::notice title=Deploy::Deploying to Firebase project $project"
+          GOOGLE_APPLICATION_CREDENTIALS="$key" npx firebase deploy --only hosting,database \
+            --project "$project" --non-interactive
+          echo "::notice title=Deploy::Phone page: https://$project.web.app"

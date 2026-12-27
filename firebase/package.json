@@ -1,0 +1,17 @@
+{
+  "name": "tvassistant-relay",
+  "private": true,
+  "description": "Phone page and Realtime Database rules for reaching the TV assistant over the internet.",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/main.js --bundle --format=esm --minify --target=es2020 --outfile=public/app.js",
+    "test": "node --test test/web.test.js",
+    "test:rules": "firebase emulators:exec --only database --project demo-tvassistant \"node --test test/rules.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "esbuild": "0.28.2",
+    "firebase": "13.5.1",
+    "firebase-tools": "16.0.1"
+  }
+}
